@@ -7,7 +7,7 @@ FuelMap is an offline-first, cross-platform alternative fuel station map powered
 ## 1. Project Overview & MVP Scope
 
 - **License:** `AGPL-3.0-or-later` (see [`LICENSE`](LICENSE)), aligned with `maplibre-rs-experimental`. Preserve required attribution notices for DOE/NREL AFDC, OpenStreetMap (`© OpenStreetMap contributors`), and OpenFreeMap in app UI and documentation.
-- **Base Data Source:** U.S. Department of Energy Alternative Fuels Data Center (AFDC) via the NREL Developer Network API (`https://developer.nrel.gov/api/alt-fuel-stations/v1`), optionally enriched with OpenStreetMap (`amenity=fuel` + `fuel:e15=yes`) to cover standalone retail E15 pumps outside EPAct's alternative-fuel definition.
+- **Base Data Source:** U.S. Department of Energy Alternative Fuels Data Center (AFDC) via the NLR (formerly NREL) Developer Network API (`https://developer.nlr.gov/api/alt-fuel-stations/v1`), optionally enriched with OpenStreetMap (`amenity=fuel` + `fuel:e15=yes`) to cover standalone retail E15 pumps outside EPAct's alternative-fuel definition.
 
 ### MVP Target Fuels (Liquid)
 | Fuel | Code / Source Mapping | Notes |

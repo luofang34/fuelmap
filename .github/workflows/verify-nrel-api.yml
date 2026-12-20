@@ -28,7 +28,7 @@ jobs:
               print("ERROR: NREL_API_KEY secret is missing or empty.", file=sys.stderr)
               sys.exit(1)
 
-          base_url = "https://developer.nrel.gov/api/alt-fuel-stations/v1.json"
+          base_url = "https://developer.nlr.gov/api/alt-fuel-stations/v1.json"
           queries = [
               ("E85", {"fuel_type": "E85"}),
               ("E85 (blender pump)", {"fuel_type": "E85", "e85_blender_pump": "true"}),
