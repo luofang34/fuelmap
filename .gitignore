@@ -1,0 +1,59 @@
+# Rust
+/target/
+**/*.rs.bk
+*.pdb
+
+# Secrets & local environment
+.env
+.env.*
+*.key
+*.pem
+*.p12
+*.mobileprovision
+secrets/
+local.properties
+
+# Generated & staged data / map assets
+data/dist/
+data/staging/
+data/generated/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite.zst
+*.pmtiles
+!test-data/**
+
+# Apple / Xcode / SwiftPM
+*.xcframework/
+*.xcodeproj/
+*.xcworkspace/
+DerivedData/
+.build/
+.swiftpm/
+xcuserdata/
+apple/build/
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# Android / Gradle
+.gradle/
+android/build/
+android/*/build/
+*.apk
+*.aab
+*.jks
+*.keystore
+.cxx/
+
+# OS & editors
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
