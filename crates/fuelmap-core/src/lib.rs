@@ -13,9 +13,10 @@ pub mod style;
 pub mod user_store;
 
 pub use blend::{BlendInput, BlendPlan, calculate_blend};
+pub use catalog::StationCatalog;
+#[cfg(feature = "native")]
 pub use catalog::{
-    CatalogWriter, StationCatalog, atomic_install_compressed_snapshot, compute_sha256_hex,
-    decompress_zstd,
+    CatalogWriter, atomic_install_compressed_snapshot, compute_sha256_hex, decompress_zstd,
 };
 pub use community::{
     CommunityAddition, CommunityOverride, DuplicateMatch, MergeReport, find_nearby_duplicates,
@@ -30,8 +31,9 @@ pub use model::{
 pub use style::{
     BasemapSource, MapTheme, PinSprite, build_map_style_json, generate_fuel_pin_sprites,
 };
+#[cfg(feature = "native")]
+pub use user_store::UserStore;
 pub use user_store::{
     DOC_FAVORITES, DOC_NOTES, DOC_VEHICLES, E2eeKeyMaterial, EnvelopeKind, FavoriteEntry,
-    StationNote, SyncOpWire, SyncPullWire, SyncPushWire, SyncServerOpWire, UserStore,
-    VehicleProfile,
+    StationNote, SyncOpWire, SyncPullWire, SyncPushWire, SyncServerOpWire, VehicleProfile,
 };

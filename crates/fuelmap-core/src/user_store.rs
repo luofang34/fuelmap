@@ -3,15 +3,22 @@
 mod e2ee;
 mod sync_wire;
 
+#[cfg(feature = "native")]
 use std::path::Path;
 
+#[cfg(feature = "native")]
 use base64::Engine as _;
+#[cfg(feature = "native")]
 use base64::engine::general_purpose::STANDARD;
+#[cfg(feature = "native")]
 use chrono::Utc;
+#[cfg(feature = "native")]
 use loro::{ExportMode, LoroDoc, LoroValue};
+#[cfg(feature = "native")]
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
+#[cfg(feature = "native")]
 use crate::error::FuelMapError;
 
 pub use e2ee::{E2eeKeyMaterial, EnvelopeKind};
@@ -24,6 +31,7 @@ pub const DOC_NOTES: &str = "fuelmap:notes";
 /// Namespaced Loro document for saved vehicle blend presets.
 pub const DOC_VEHICLES: &str = "fuelmap:vehicles";
 
+#[cfg(feature = "native")]
 const USER_SCHEMA: &str = "
     CREATE TABLE IF NOT EXISTS loro_snapshots (
         doc_id TEXT PRIMARY KEY,
@@ -85,10 +93,12 @@ pub struct VehicleProfile {
 /// Local offline-first user database storing Loro CRDT snapshots, pending ops, and sync cursors.
 ///
 /// Kept strictly separate from the replaceable read-only `stations.sqlite` catalog.
+#[cfg(feature = "native")]
 pub struct UserStore {
     conn: Connection,
 }
 
+#[cfg(feature = "native")]
 impl UserStore {
     /// Opens (or initializes) `user.sqlite` at `path`.
     ///

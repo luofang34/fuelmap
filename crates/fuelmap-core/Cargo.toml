@@ -10,6 +10,10 @@ description = "Offline-first alternative fuel station core: domain model, SQLite
 [lints]
 workspace = true
 
+[features]
+default = ["native"]
+native = ["dep:rusqlite", "dep:zstd"]
+
 [dependencies]
 base64.workspace = true
 chacha20poly1305.workspace = true
@@ -18,14 +22,19 @@ geo.workspace = true
 geo-types.workspace = true
 loro.workspace = true
 rstar.workspace = true
-rusqlite.workspace = true
+rusqlite = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
 uuid.workspace = true
 zeroize.workspace = true
-zstd.workspace = true
+zstd = { workspace = true, optional = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+chrono = { version = "0.4", features = ["serde", "wasmbind"] }
+getrandom = { version = "0.2", features = ["js"] }
+uuid = { version = "1", features = ["v4", "serde", "js"] }
 
 [dev-dependencies]
 tempfile.workspace = true

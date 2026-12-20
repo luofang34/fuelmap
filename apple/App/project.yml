@@ -1,0 +1,57 @@
+name: FuelMap
+options:
+  bundleIdPrefix: systems.sokoly
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+
+packages:
+  FuelMapKit:
+    path: ../FuelMapKit
+  MapLibreKit:
+    path: ../../../maplibre-rs-experimental/apple/MapLibreKit
+
+targets:
+  FuelMap:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: Sources
+        excludes:
+          - Staging.entitlements
+    dependencies:
+      - package: FuelMapKit
+        product: FuelMapKit
+      - package: FuelMapKit
+        product: FuelMapAuth
+      - package: MapLibreKit
+        product: MapLibreKit
+      - sdk: Metal.framework
+      - sdk: CoreLocation.framework
+      - sdk: AuthenticationServices.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: systems.sokoly.fuelmap.staging
+        PRODUCT_NAME: FuelMap
+        SWIFT_VERSION: "6.0"
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_ENTITLEMENTS: Sources/Staging.entitlements
+        SUPPORTED_PLATFORMS: "iphoneos iphonesimulator"
+        TARGETED_DEVICE_FAMILY: "1,2"
+    info:
+      path: Sources/Info.plist
+      properties:
+        CFBundleDisplayName: FuelMap Dev
+        NSLocationWhenInUseUsageDescription: "Shows nearby E85, E15, E50, biodiesel, and renewable diesel stations."
+        LSApplicationQueriesSchemes:
+          - comgooglemaps
+          - waze
+        CFBundleURLTypes:
+          - CFBundleURLName: systems.sokoly.fuelmap.oauth
+            CFBundleURLSchemes:
+              - fuelmap
+        UILaunchScreen: {}
+        UIApplicationSupportsIndirectInputEvents: true

@@ -1,0 +1,277 @@
+//! Thread-safe UniFFI [`FuelMapEngine`] coordinating read-only `stations.sqlite` and `user.sqlite`.
+
+use std::path::Path;
+use std::sync::{Mutex, RwLock};
+
+use fuelmap_core::{
+    CatalogManifest, E2eeKeyMaterial, FuelMapError, GeoBounds, StationCatalog, SyncPullWire,
+    UserStore, atomic_install_compressed_snapshot, build_map_style_json, calculate_blend,
+    generate_fuel_pin_sprites, stations_to_geojson,
+};
+
+use crate::types::{
+    FfiBasemapSource, FfiBlendInput, FfiBlendPlan, FfiFavorite, FfiGeoBounds, FfiManifest,
+    FfiMapTheme, FfiPinSprite, FfiStation, FfiStationDistance, FfiStationFilter, FfiStationNote,
+    FfiVehicleProfile, FuelMapFfiError,
+};
+
+/// Thread-safe facade exposed to Swift 6 and Kotlin over FuelMap's split SQLite stores.
+#[derive(uniffi::Object)]
+pub struct FuelMapEngine {
+    catalog: RwLock<Option<StationCatalog>>,
+    user_store: Mutex<UserStore>,
+}
+
+fn parse_smk(smk_bytes: &[u8]) -> Result<E2eeKeyMaterial, FuelMapFfiError> {
+    let smk: [u8; 32] = smk_bytes.try_into().map_err(|_| FuelMapFfiError::Core {
+        message: "SMK must be exactly 32 bytes".to_owned(),
+    })?;
+    Ok(E2eeKeyMaterial::from_smk(smk))
+}
+
+#[uniffi::export]
+impl FuelMapEngine {
+    /// Opens `user_db_path` (creating if needed) and optionally loads `catalog_path`.
+    #[uniffi::constructor]
+    pub fn new(
+        catalog_path: Option<String>,
+        user_db_path: String,
+    ) -> Result<Self, FuelMapFfiError> {
+        let user_store = UserStore::open(Path::new(&user_db_path))?;
+        let catalog = match catalog_path.filter(|p| !p.trim().is_empty()) {
+            Some(path) if Path::new(&path).exists() => {
+                Some(StationCatalog::open_readonly(Path::new(&path))?)
+            }
+            _ => None,
+        };
+        Ok(Self {
+            catalog: RwLock::new(catalog),
+            user_store: Mutex::new(user_store),
+        })
+    }
+
+    /// Reloads the active read-only `stations.sqlite` snapshot and returns its station count.
+    pub fn reload_catalog(&self, catalog_path: String) -> Result<u64, FuelMapFfiError> {
+        let next = StationCatalog::open_readonly(Path::new(&catalog_path))?;
+        let count = next.len() as u64;
+        let mut guard = self.catalog.write().map_err(|_| FuelMapFfiError::Lock)?;
+        *guard = Some(next);
+        Ok(count)
+    }
+
+    /// Verifies `compressed_zst` against `manifest_json`, validates SQLite integrity, atomically
+    /// replaces `target_sqlite_path`, and reloads the in-memory spatial index.
+    pub fn install_compressed_snapshot(
+        &self,
+        compressed_zst: Vec<u8>,
+        manifest_json: String,
+        target_sqlite_path: String,
+    ) -> Result<FfiManifest, FuelMapFfiError> {
+        let manifest: CatalogManifest =
+            serde_json::from_str(&manifest_json).map_err(FuelMapError::Json)?;
+        let target = Path::new(&target_sqlite_path);
+        atomic_install_compressed_snapshot(&compressed_zst, &manifest, target)?;
+        let _ = self.reload_catalog(target_sqlite_path)?;
+        Ok(manifest.into())
+    }
+
+    /// Returns total stations loaded in the active catalog (`0` when no snapshot is loaded).
+    pub fn station_count(&self) -> Result<u64, FuelMapFfiError> {
+        let guard = self.catalog.read().map_err(|_| FuelMapFfiError::Lock)?;
+        Ok(guard.as_ref().map_or(0, |cat| cat.len() as u64))
+    }
+
+    /// Looks up a single station by canonical ID.
+    pub fn get_station(&self, id: String) -> Result<Option<FfiStation>, FuelMapFfiError> {
+        let guard = self.catalog.read().map_err(|_| FuelMapFfiError::Lock)?;
+        Ok(guard
+            .as_ref()
+            .and_then(|cat| cat.get_station(&id))
+            .map(FfiStation::from))
+    }
+
+    /// Queries stations intersecting `bounds` matching `filter`.
+    pub fn query_bbox(
+        &self,
+        bounds: FfiGeoBounds,
+        filter: FfiStationFilter,
+        limit: u32,
+    ) -> Result<Vec<FfiStation>, FuelMapFfiError> {
+        let geo_bounds = GeoBounds::try_from(bounds)?;
+        let core_filter = filter.into();
+        let guard = self.catalog.read().map_err(|_| FuelMapFfiError::Lock)?;
+        Ok(guard.as_ref().map_or_else(Vec::new, |cat| {
+            cat.query_bbox(geo_bounds, &core_filter, limit as usize)
+                .into_iter()
+                .map(FfiStation::from)
+                .collect()
+        }))
+    }
+
+    /// Queries stations intersecting `bounds` and serializes a MapLibre GeoJSON FeatureCollection.
+    pub fn query_bbox_geojson(
+        &self,
+        bounds: FfiGeoBounds,
+        filter: FfiStationFilter,
+        limit: u32,
+    ) -> Result<String, FuelMapFfiError> {
+        let geo_bounds = GeoBounds::try_from(bounds)?;
+        let core_filter = filter.into();
+        let guard = self.catalog.read().map_err(|_| FuelMapFfiError::Lock)?;
+        let value = match guard.as_ref() {
+            Some(cat) => {
+                let hits = cat.query_bbox(geo_bounds, &core_filter, limit as usize);
+                stations_to_geojson(&hits)
+            }
+            None => stations_to_geojson(&[]),
+        };
+        serde_json::to_string(&value).map_err(|e| FuelMapFfiError::from(FuelMapError::Json(e)))
+    }
+
+    /// Queries nearest stations within `radius_km`, sorted ascending by distance.
+    pub fn query_nearest(
+        &self,
+        lat: f64,
+        lon: f64,
+        radius_km: f64,
+        filter: FfiStationFilter,
+        limit: u32,
+    ) -> Result<Vec<FfiStationDistance>, FuelMapFfiError> {
+        let core_filter = filter.into();
+        let guard = self.catalog.read().map_err(|_| FuelMapFfiError::Lock)?;
+        Ok(guard.as_ref().map_or_else(Vec::new, |cat| {
+            cat.query_nearest(lat, lon, radius_km, &core_filter, limit as usize)
+                .into_iter()
+                .map(|(st, distance_km)| FfiStationDistance {
+                    station: FfiStation::from(st),
+                    distance_km,
+                })
+                .collect()
+        }))
+    }
+
+    /// Searches all stations using `filter` (including optional text query).
+    pub fn search_stations(
+        &self,
+        filter: FfiStationFilter,
+        limit: u32,
+    ) -> Result<Vec<FfiStation>, FuelMapFfiError> {
+        let core_filter = filter.into();
+        let guard = self.catalog.read().map_err(|_| FuelMapFfiError::Lock)?;
+        Ok(guard.as_ref().map_or_else(Vec::new, |cat| {
+            cat.search(&core_filter, limit as usize)
+                .into_iter()
+                .map(FfiStation::from)
+                .collect()
+        }))
+    }
+
+    /// Builds a MapLibre Style v8 JSON document for the chosen theme and basemap source.
+    pub fn build_style_json(
+        &self,
+        theme: FfiMapTheme,
+        basemap: FfiBasemapSource,
+        glyphs_url: Option<String>,
+    ) -> String {
+        build_map_style_json(theme.into(), &basemap.into(), glyphs_url.as_deref())
+    }
+
+    /// Returns procedural RGBA8 pin sprites for uploading via `MapController.addImageRgba8`.
+    pub fn pin_sprites(&self) -> Vec<FfiPinSprite> {
+        generate_fuel_pin_sprites()
+            .into_iter()
+            .map(FfiPinSprite::from)
+            .collect()
+    }
+
+    /// Calculates exact E85 and pump-gas fill volumes for a target ethanol percentage.
+    pub fn calculate_ethanol_blend(
+        &self,
+        input: FfiBlendInput,
+    ) -> Result<FfiBlendPlan, FuelMapFfiError> {
+        Ok(calculate_blend(input.into())?.into())
+    }
+
+    /// Toggles a station favorite in `user.sqlite` and returns the new favorited state.
+    pub fn toggle_favorite(&self, station_id: String) -> Result<bool, FuelMapFfiError> {
+        let store = self.user_store.lock().map_err(|_| FuelMapFfiError::Lock)?;
+        Ok(store.toggle_favorite(&station_id)?)
+    }
+
+    /// Lists all favorited stations from `user.sqlite`.
+    pub fn list_favorites(&self) -> Result<Vec<FfiFavorite>, FuelMapFfiError> {
+        let store = self.user_store.lock().map_err(|_| FuelMapFfiError::Lock)?;
+        Ok(store
+            .list_favorites()?
+            .into_iter()
+            .map(FfiFavorite::from)
+            .collect())
+    }
+
+    /// Saves a personal station note and optional tested ethanol percentage in `user.sqlite`.
+    pub fn set_station_note(
+        &self,
+        station_id: String,
+        note: String,
+        tested_e_pct: Option<u8>,
+    ) -> Result<FfiStationNote, FuelMapFfiError> {
+        let store = self.user_store.lock().map_err(|_| FuelMapFfiError::Lock)?;
+        Ok(store
+            .set_station_note(&station_id, &note, tested_e_pct)?
+            .into())
+    }
+
+    /// Reads the saved personal note for `station_id`, if present.
+    pub fn get_station_note(
+        &self,
+        station_id: String,
+    ) -> Result<Option<FfiStationNote>, FuelMapFfiError> {
+        let store = self.user_store.lock().map_err(|_| FuelMapFfiError::Lock)?;
+        Ok(store
+            .get_station_note(&station_id)?
+            .map(FfiStationNote::from))
+    }
+
+    /// Inserts or updates a saved vehicle blend preset in `user.sqlite`.
+    pub fn upsert_vehicle(&self, profile: FfiVehicleProfile) -> Result<(), FuelMapFfiError> {
+        let store = self.user_store.lock().map_err(|_| FuelMapFfiError::Lock)?;
+        Ok(store.upsert_vehicle(&profile.into())?)
+    }
+
+    /// Lists all saved vehicle blend presets from `user.sqlite`.
+    pub fn list_vehicles(&self) -> Result<Vec<FfiVehicleProfile>, FuelMapFfiError> {
+        let store = self.user_store.lock().map_err(|_| FuelMapFfiError::Lock)?;
+        Ok(store
+            .list_vehicles()?
+            .into_iter()
+            .map(FfiVehicleProfile::from)
+            .collect())
+    }
+
+    /// Encrypts pending Loro ops for `doc_id` into a `doc-sync` push JSON body.
+    pub fn build_encrypted_sync_push_json(
+        &self,
+        user_id: String,
+        doc_id: String,
+        smk_bytes: Vec<u8>,
+        include_snapshot: bool,
+    ) -> Result<String, FuelMapFfiError> {
+        let keys = parse_smk(&smk_bytes)?;
+        let store = self.user_store.lock().map_err(|_| FuelMapFfiError::Lock)?;
+        let push = store.build_encrypted_push(&user_id, &doc_id, &keys, include_snapshot)?;
+        serde_json::to_string(&push).map_err(|e| FuelMapFfiError::from(FuelMapError::Json(e)))
+    }
+
+    /// Decrypts and merges a `doc-sync` pull JSON response into local Loro state.
+    pub fn apply_encrypted_sync_pull_json(
+        &self,
+        user_id: String,
+        pull_json: String,
+        smk_bytes: Vec<u8>,
+    ) -> Result<(), FuelMapFfiError> {
+        let keys = parse_smk(&smk_bytes)?;
+        let pull: SyncPullWire = serde_json::from_str(&pull_json).map_err(FuelMapError::Json)?;
+        let store = self.user_store.lock().map_err(|_| FuelMapFfiError::Lock)?;
+        Ok(store.apply_encrypted_pull(&user_id, &pull, &keys)?)
+    }
+}

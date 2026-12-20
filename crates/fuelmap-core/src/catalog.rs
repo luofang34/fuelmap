@@ -1,18 +1,23 @@
 //! SQLite + `rstar` station catalog reader, writer, compression, and atomic sync installation.
 
+#[cfg(feature = "native")]
 mod sync;
+#[cfg(feature = "native")]
 mod writer;
 
 use rstar::{AABB, RTree, RTreeObject};
+#[cfg(feature = "native")]
 use rusqlite::{Connection, OpenFlags};
 
+#[cfg(feature = "native")]
 use crate::error::FuelMapError;
-use crate::model::{
-    AccessType, DataSource, FuelMetadata, FuelOffer, FuelType, GeoBounds, Station, StationFilter,
-    StationStatus,
-};
+#[cfg(feature = "native")]
+use crate::model::{AccessType, DataSource, FuelMetadata, FuelOffer, FuelType, StationStatus};
+use crate::model::{GeoBounds, Station, StationFilter};
 
+#[cfg(feature = "native")]
 pub use sync::{atomic_install_compressed_snapshot, compute_sha256_hex, decompress_zstd};
+#[cfg(feature = "native")]
 pub use writer::CatalogWriter;
 
 /// Spatial entry stored inside the in-memory `rstar` R-tree.
@@ -40,12 +45,40 @@ pub struct StationCatalog {
 }
 
 impl StationCatalog {
+    /// Builds an in-memory spatially indexed catalog directly from normalized station records.
+    ///
+    /// Works identically on native and `wasm32-unknown-unknown` targets.
+    #[must_use]
+    pub fn from_stations(
+        stations: Vec<Station>,
+        schema_version: u32,
+        generated_at: Option<String>,
+    ) -> Self {
+        let entries: Vec<StationEntry> = stations
+            .iter()
+            .enumerate()
+            .map(|(index, st)| StationEntry {
+                index,
+                lon: st.longitude,
+                lat: st.latitude,
+            })
+            .collect();
+        let tree = RTree::bulk_load(entries);
+        Self {
+            stations,
+            tree,
+            schema_version,
+            generated_at,
+        }
+    }
+
     /// Opens a read-only `stations.sqlite` snapshot and indexes all stations in memory.
     ///
     /// # Errors
     ///
     /// Returns [`FuelMapError::Sqlite`] or [`FuelMapError::InvalidCatalog`] on schema mismatch
     /// or corrupt station data.
+    #[cfg(feature = "native")]
     pub fn open_readonly(path: &std::path::Path) -> Result<Self, FuelMapError> {
         let conn = Connection::open_with_flags(
             path,
@@ -59,6 +92,7 @@ impl StationCatalog {
     /// # Errors
     ///
     /// Returns [`FuelMapError`] if tables are missing or rows are malformed.
+    #[cfg(feature = "native")]
     pub fn from_connection(conn: &Connection) -> Result<Self, FuelMapError> {
         let schema_version: u32 = conn
             .query_row(
@@ -79,22 +113,7 @@ impl StationCatalog {
 
         let fuels_map = load_fuels(conn)?;
         let stations = load_stations(conn, fuels_map)?;
-        let entries: Vec<StationEntry> = stations
-            .iter()
-            .enumerate()
-            .map(|(index, st)| StationEntry {
-                index,
-                lon: st.longitude,
-                lat: st.latitude,
-            })
-            .collect();
-        let tree = RTree::bulk_load(entries);
-        Ok(Self {
-            stations,
-            tree,
-            schema_version,
-            generated_at,
-        })
+        Ok(Self::from_stations(stations, schema_version, generated_at))
     }
 
     /// Schema version stored in the snapshot metadata table.
@@ -195,6 +214,7 @@ impl StationCatalog {
     }
 }
 
+#[cfg(feature = "native")]
 fn load_fuels(
     conn: &Connection,
 ) -> Result<std::collections::HashMap<String, Vec<FuelOffer>>, FuelMapError> {
@@ -223,6 +243,7 @@ fn load_fuels(
     Ok(map)
 }
 
+#[cfg(feature = "native")]
 fn load_stations(
     conn: &Connection,
     mut fuels_map: std::collections::HashMap<String, Vec<FuelOffer>>,

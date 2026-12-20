@@ -6,6 +6,7 @@ use thiserror::Error;
 #[derive(Debug, Error)]
 pub enum FuelMapError {
     /// Underlying SQLite error (never contains user secrets or raw API keys).
+    #[cfg(feature = "native")]
     #[error("database error: {0}")]
     Sqlite(#[from] rusqlite::Error),
     /// Filesystem I/O or compression error.
