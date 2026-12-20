@@ -1,0 +1,60 @@
+name: Sync Fuel Data & Deploy Pages
+
+on:
+  schedule:
+    - cron: "0 6 * * *"
+  push:
+    branches: [main]
+    paths:
+      - "data/community/**"
+      - "crates/fuelmap-ingest/**"
+      - "crates/fuelmap-core/src/catalog/**"
+      - "crates/fuelmap-core/src/community.rs"
+      - ".github/workflows/data-sync.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build-snapshot:
+    name: Build Station Snapshot
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build fuelmap-ingest
+        run: cargo build --release -p fuelmap-ingest
+      - name: Ingest AFDC + community overlays
+        env:
+          NREL_API_KEY: ${{ secrets.NREL_API_KEY }}
+        run: |
+          ./target/release/fuelmap-ingest ingest \
+            --output-dir dist \
+            --community-dir data/community \
+            --min-e85 1000 \
+            --min-bd 500 \
+            --min-rd 200
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build-snapshot
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy Pages artifact
+        id: deployment
+        uses: actions/deploy-pages@v4

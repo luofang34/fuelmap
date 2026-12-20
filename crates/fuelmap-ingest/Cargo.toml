@@ -1,0 +1,26 @@
+[package]
+name = "fuelmap-ingest"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Build-time and CI ingestion CLI building stations.sqlite.zst + manifest.json from NLR AFDC, optional OSM E15, and community overlays"
+
+[lints]
+workspace = true
+
+[dependencies]
+clap.workspace = true
+fuelmap-core = { path = "../fuelmap-core" }
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
