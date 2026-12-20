@@ -109,11 +109,9 @@ FuelMap is an offline-first, cross-platform alternative fuel station map powered
   - Runs `fuelmap-ingest` with `NREL_API_KEY: ${{ secrets.NREL_API_KEY }}`.
   - Enforces sanity checks (schema version, non-empty per-fuel counts, valid SHA-256).
   - Deploys `manifest.json` + `stations.sqlite.zst` as static files via GitHub Pages (`actions/deploy-pages`).
-- **Private Repository & GitHub Pages Access Note:**
-  - On GitHub, enabling Pages on a **private** repository requires **GitHub Pro, Team, or Enterprise**, and Pages sites are accessible according to repository visibility/plan (unauthenticated mobile clients need public read access to fetch `manifest.json` and snapshots).
-  - **Alternatives if keeping source private on GitHub Free or wanting public static CDN:**
-    1. Push only the generated static artifacts (`manifest.json` + `stations.sqlite.zst`) from CI to a dedicated tiny public data repo (e.g., `luofang34/fuelmap-data`) served via GitHub Pages, or
-    2. Upload the same artifacts to Cloudflare Pages / R2 (free tier, global CDN, custom domain, `ETag` support).
+- **Public Repository & Direct GitHub Pages Deployment:**
+  - `luofang34/fuelmap` is a **public** repository, so GitHub Pages deploys `manifest.json` + `stations.sqlite.zst` directly from this repo at `https://luofang34.github.io/fuelmap/` with unauthenticated public read access for mobile clients.
+  - Optional future CDN alternative: publish the same static artifacts to Cloudflare Pages / R2 (free tier, global CDN, `ETag` support) if higher bandwidth or custom domain routing is ever needed.
 - **Offline-First Client Sync:**
   - Bundle a build-time snapshot inside the app so first launch works 100% offline.
   - On refresh, `fuelmap-core` sends a conditional request (`If-None-Match` / `ETag`) for `manifest.json`.
@@ -151,7 +149,7 @@ Aligned with `maplibre-rs-experimental` and `Simulate`:
 
 ## 6. Phased Roadmap
 
-1. **Phase 0 — Foundation (Current):** Design doc (`AGENTS.md`), AGPLv3 `LICENSE`, `.gitignore`, and private GitHub repository (`luofang34/fuelmap`).
+1. **Phase 0 — Foundation (Current):** Design doc (`AGENTS.md`), AGPLv3 `LICENSE`, `.gitignore`, and public GitHub repository (`luofang34/fuelmap`).
 2. **Phase 1 — Reusable `MapLibreKit` SDK (`~/maplibre-rs-experimental`):** UniFFI-backed `maplibre-ffi` upgrades (camera/gestures, async GeoJSON, queries, idle frame pacing) + zero-copy Metal surface shim + `apple/MapLibreKit` SwiftPM package + headless/macOS smoke verification.
 3. **Phase 2 — Fuel Data Core & Serverless Pipeline:** `crates/fuelmap-core` (schema, SQLite + `rstar`, filters, blend calculator, Light/Dark OpenFreeMap + `pmtiles://` style builder), `crates/fuelmap-ingest` (AFDC + optional OSM E15), and GitHub Actions workflow deploying `manifest.json` + `stations.sqlite.zst` with `NREL_API_KEY`.
 4. **Phase 3 — iOS & iPadOS MVP:** `crates/fuelmap-ffi` (UniFFI → `FuelMapCore.xcframework`) and SwiftUI app (`apple/`) with clustering, fuel filter chips, station detail sheet, navigation handoff, ethanol blend calculator, favorites/notes, and offline atomic sync.

@@ -1,0 +1,93 @@
+name: Verify NREL API Key
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Smoke-test NREL AFDC API
+    runs-on: ubuntu-latest
+    steps:
+      - name: Query AFDC station counts
+        env:
+          NREL_API_KEY: ${{ secrets.NREL_API_KEY }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import sys
+          import urllib.error
+          import urllib.parse
+          import urllib.request
+
+          api_key = os.environ.get("NREL_API_KEY", "").strip()
+          if not api_key:
+              print("ERROR: NREL_API_KEY secret is missing or empty.", file=sys.stderr)
+              sys.exit(1)
+
+          base_url = "https://developer.nrel.gov/api/alt-fuel-stations/v1.json"
+          queries = [
+              ("E85", {"fuel_type": "E85"}),
+              ("E85 (blender pump)", {"fuel_type": "E85", "e85_blender_pump": "true"}),
+              ("BD", {"fuel_type": "BD"}),
+              ("RD", {"fuel_type": "RD"}),
+          ]
+
+          failed = False
+          for label, extra in queries:
+              params = {"limit": "1", "access": "public", "status": "E", **extra}
+              url = f"{base_url}?{urllib.parse.urlencode(params)}"
+              req = urllib.request.Request(
+                  url,
+                  headers={
+                      "X-Api-Key": api_key,
+                      "Accept": "application/json",
+                  },
+              )
+              try:
+                  with urllib.request.urlopen(req, timeout=20) as resp:
+                      status = resp.status
+                      limit_hdr = resp.headers.get("X-RateLimit-Limit", "unknown")
+                      remaining_hdr = resp.headers.get("X-RateLimit-Remaining", "unknown")
+                      payload = json.loads(resp.read().decode("utf-8"))
+              except urllib.error.HTTPError as err:
+                  print(
+                      f"FAIL [{label}]: HTTP {err.code} ({err.reason})",
+                      file=sys.stderr,
+                  )
+                  failed = True
+                  continue
+              except urllib.error.URLError as err:
+                  print(
+                      f"FAIL [{label}]: network error ({err.reason})",
+                      file=sys.stderr,
+                  )
+                  failed = True
+                  continue
+
+              total = payload.get("total_results", 0)
+              stations = payload.get("fuel_stations") or []
+              sample = "none"
+              if stations:
+                  st = stations[0]
+                  city = st.get("city") or "?"
+                  state = st.get("state") or "?"
+                  sample = f"{city}, {state}"
+
+              print(
+                  f"OK [{label}]: HTTP {status} | total_results={total} | "
+                  f"sample={sample} | rate_limit={remaining_hdr}/{limit_hdr}"
+              )
+              if not isinstance(total, int) or total <= 0:
+                  print(
+                      f"FAIL [{label}]: expected total_results > 0, got {total!r}",
+                      file=sys.stderr,
+                  )
+                  failed = True
+
+          if failed:
+              sys.exit(1)
+          PY
