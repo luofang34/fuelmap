@@ -119,7 +119,29 @@ FuelMap is an offline-first, cross-platform alternative fuel station map powered
 
 ---
 
-## 4. Basemap & PMTiles Strategy
+## 4. Optional Passkey Auth, Cross-App Loro E2EE Sync & Community Submissions
+
+- **Anonymous by Default:** Users **never** need an account to browse the map, filter fuels, search, navigate, run the ethanol blend calculator, or save local favorites/notes.
+- **Optional Native Passkey Auth (`SokolySystems/infra-auth`):**
+  - Staging IdP: `https://auth-staging.sokoly.systems/auth/v1/` (RP ID `auth-staging.sokoly.systems`).
+  - Staging bundle ID: `systems.sokoly.fuelmap.staging` (production later: `systems.sokoly.fuelmap`); OIDC client ID: `fuelmap-ios` (later `fuelmap-android`).
+  - Uses native WebAuthn passkeys via `/oidc/authorize_challenge` (zero email, zero webview, zero GitHub account).
+  - Keep `FuelMapAuth` as a standalone module depending on `SokolySystems/authgate` (`AuthgateKit`), keeping `AuthorizationChallengeClient`, `RauthyPowSolver`, and `PasskeyAuthenticator` free of FuelMap-specific types so they can be upstreamed into `authgate` cleanly.
+- **Cross-App Loro CRDT + E2EE (`doc-sync`):**
+  - Standardize on **Loro CRDT** + XChaCha20-Poly1305 E2EE + WebAuthn PRF `doc_key_wrap` over `sokoly-cloud/crates/doc-sync` (`POST /v1/sync/docs/{doc_id}`, `/v1/sync/keywraps`), keeping `FUELMAP_SYNC_BASE_URL` configurable (default `https://api-test.sokoly.systems` in staging) so `doc-sync` can move from SQLite WAL to Turso, Postgres, or a dedicated VM/Worker with zero client changes.
+  - Namespace FuelMap documents as `fuelmap:favorites`, `fuelmap:notes`, `fuelmap:vehicles` (and future `fuelmap:fillups:YYYY`), enforced per OIDC `aud` on the server.
+  - Derive per-document encryption subkeys via `HKDF-SHA256(SMK, info = "sokoly-doc-sync:v1:<doc_id>")` so one passkey unwrap isolates app ciphertexts cleanly.
+- **Split Device Storage:**
+  - `stations.sqlite`: read-only station catalog, atomically replaced on GitHub Pages refresh.
+  - `user.sqlite`: local Loro snapshots, pending ops, sync cursors, and local read projections; works completely offline and merges seamlessly into cloud state if the user opts into Passkey sign-in later.
+- **Community Submissions (No User GitHub Account):**
+  - Git-tracked overlay under `data/community/additions/<uuid>.json` and `data/community/overrides/<afdc_id>.json` merged deterministically by `fuelmap-ingest` on every AFDC refresh and overlay merge.
+  - Stateless `fuelmap-submit` endpoint (`FUELMAP_SUBMIT_BASE_URL`) verifies the `infra-auth` EdDSA JWT, enforces per-`sub` rate limits, accepts structured station fields plus an **optional pump photo** (client-side resized JPEG ≤1600 px with all EXIF/GPS metadata stripped, stored in short-lived 14-day TTL object storage and never committed to git), and opens a GitHub PR on `luofang34/fuelmap` via a scoped GitHub App token.
+  - GitHub Actions automatically validates schema, US/Canada coordinate bounds, and 150 m proximity duplicates on every PR touching `data/community/**`.
+
+---
+
+## 5. Basemap & PMTiles Strategy
 
 - **Default Online Basemap:** [OpenFreeMap](https://openfreemap.org/) (`tiles.openfreemap.org`, OpenMapTiles schema) with persistent on-disk HTTP caching (`cache_dir`) and bundled Noto Sans PBF glyphs.
 - **Theme Parity:** `fuelmap-core` builds matching Light and Dark MapLibre Style JSON documents synced automatically with OS appearance.
@@ -129,7 +151,7 @@ FuelMap is an offline-first, cross-platform alternative fuel station map powered
 
 ---
 
-## 5. Engineering Invariants & Code Quality Rules
+## 6. Engineering Invariants & Code Quality Rules
 
 Aligned with `maplibre-rs-experimental` and `Simulate`:
 - **Rust Edition:** `2024`.
@@ -147,10 +169,10 @@ Aligned with `maplibre-rs-experimental` and `Simulate`:
 
 ---
 
-## 6. Phased Roadmap
+## 7. Phased Roadmap
 
 1. **Phase 0 — Foundation (Current):** Design doc (`AGENTS.md`), AGPLv3 `LICENSE`, `.gitignore`, and public GitHub repository (`luofang34/fuelmap`).
 2. **Phase 1 — Reusable `MapLibreKit` SDK (`~/maplibre-rs-experimental`):** UniFFI-backed `maplibre-ffi` upgrades (camera/gestures, async GeoJSON, queries, idle frame pacing) + zero-copy Metal surface shim + `apple/MapLibreKit` SwiftPM package + headless/macOS smoke verification.
-3. **Phase 2 — Fuel Data Core & Serverless Pipeline:** `crates/fuelmap-core` (schema, SQLite + `rstar`, filters, blend calculator, Light/Dark OpenFreeMap + `pmtiles://` style builder), `crates/fuelmap-ingest` (AFDC + optional OSM E15), and GitHub Actions workflow deploying `manifest.json` + `stations.sqlite.zst` with `NREL_API_KEY`.
+3. **Phase 2 — Fuel Data Core & Serverless Pipeline:** `crates/fuelmap-core` (schema, SQLite + `rstar`, filters, blend calculator, Loro E2EE `user.sqlite`, community overlay merger, Light/Dark OpenFreeMap + `pmtiles://` style builder), `crates/fuelmap-ingest` (AFDC + optional OSM E15 + overlay validation), and GitHub Actions workflow deploying `manifest.json` + `stations.sqlite.zst` with `NREL_API_KEY`.
 4. **Phase 3 — iOS & iPadOS MVP:** `crates/fuelmap-ffi` (UniFFI → `FuelMapCore.xcframework`) and SwiftUI app (`apple/`) with clustering, fuel filter chips, station detail sheet, navigation handoff, ethanol blend calculator, favorites/notes, and offline atomic sync.
 5. **Phase 4 — Android & Expansion:** Direct `ANativeWindow` surface in `maplibre-android`, UniFFI Kotlin bindings, Jetpack Compose + Material 3 shell, gaseous fuels (`CNG`, `LPG`, `LNG`, `HY`), route corridor search, and downloadable regional `.pmtiles` packs.
