@@ -40,6 +40,9 @@ pub struct CommunityAddition {
     /// Operating hours text if known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hours: Option<String>,
+    /// Public telephone number if known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phone: Option<String>,
     /// Public vs. private access.
     #[serde(default = "default_public")]
     pub access: AccessType,
@@ -264,6 +267,21 @@ pub fn merge_station_sources(
 
     let mut community_added = 0_usize;
     for add in additions {
+        if let Some(existing) = by_id.values_mut().find(|ex| {
+            haversine_meters(ex.latitude, ex.longitude, add.latitude, add.longitude) <= 150.0
+        }) {
+            merge_missing_fuels(&mut existing.fuels, &add.fuels);
+            if existing.hours.is_none() {
+                existing.hours.clone_from(&add.hours);
+            }
+            if existing.phone.is_none() {
+                existing.phone.clone_from(&add.phone);
+            }
+            if existing.status_note.is_none() {
+                existing.status_note.clone_from(&add.status_note);
+            }
+            continue;
+        }
         let station = Station {
             id: format!("community:{}", add.id),
             name: add.name.clone(),
@@ -275,7 +293,7 @@ pub fn merge_station_sources(
             zip: add.zip.clone(),
             country: add.country.clone(),
             hours: add.hours.clone(),
-            phone: None,
+            phone: add.phone.clone(),
             cards_accepted: None,
             fuels: add.fuels.clone(),
             status: add.status,

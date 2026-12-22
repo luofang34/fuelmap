@@ -148,7 +148,8 @@ fn community_validation_and_merge_overrides() {
             fuel: FuelType::E15,
             metadata: FuelMetadata::Generic,
         }],
-        hours: None,
+        hours: Some("24 hours daily".to_owned()),
+        phone: Some("540-555-0100".to_owned()),
         access: AccessType::Public,
         status: StationStatus::Available,
         verified: true,
@@ -156,6 +157,29 @@ fn community_validation_and_merge_overrides() {
         updated_at: None,
     };
     assert!(validate_addition(&add).is_empty());
+
+    let near_afdc_add = CommunityAddition {
+        id: "uuid-near".to_owned(),
+        name: "Nearby Duplicate".to_owned(),
+        latitude: 40.0005,
+        longitude: -90.0005,
+        street_address: None,
+        city: Some("Test".to_owned()),
+        state: Some("IL".to_owned()),
+        zip: None,
+        country: "US".to_owned(),
+        fuels: vec![FuelOffer {
+            fuel: FuelType::E15,
+            metadata: FuelMetadata::Generic,
+        }],
+        hours: Some("24 hours daily".to_owned()),
+        phone: Some("555-0199".to_owned()),
+        access: AccessType::Public,
+        status: StationStatus::Available,
+        verified: true,
+        status_note: Some("Community E15 confirmation".to_owned()),
+        updated_at: None,
+    };
 
     let ov = CommunityOverride {
         target_id: "afdc:10".to_owned(),
@@ -176,13 +200,21 @@ fn community_validation_and_merge_overrides() {
     };
     assert!(validate_override(&ov).is_empty());
 
-    let report = merge_station_sources(afdc, vec![], &[add], &[ov]);
+    let report = merge_station_sources(afdc, vec![], &[add, near_afdc_add], &[ov]);
     assert_eq!(report.stations.len(), 2);
     assert_eq!(report.community_added, 1);
     assert_eq!(report.overrides_applied, 1);
+    let comm = report
+        .stations
+        .iter()
+        .find(|s| s.id == "community:uuid-1")
+        .unwrap();
+    assert_eq!(comm.phone.as_deref(), Some("540-555-0100"));
     let updated = report.stations.iter().find(|s| s.id == "afdc:10").unwrap();
     assert!(updated.has_blender_pump());
     assert!(updated.offers_fuel(FuelType::E50));
+    assert!(updated.offers_fuel(FuelType::E15));
+    assert_eq!(updated.phone.as_deref(), Some("555-0199"));
 }
 
 #[test]

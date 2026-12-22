@@ -341,4 +341,72 @@ mod tests {
         let raw = br#"{"total_results": 10, "fuel_stations": []}"#;
         assert!(afdc::parse_afdc_json(raw).is_err());
     }
+
+    #[test]
+    fn parses_overpass_e85_e15_and_deduplicates_elements() {
+        let fixture = serde_json::json!({
+            "elements": [
+                {
+                    "type": "node",
+                    "id": 1,
+                    "lat": 38.427,
+                    "lon": -78.875,
+                    "tags": { "name": "Dual Fuel", "fuel:e85": "yes", "fuel:e15": "yes" }
+                },
+                {
+                    "type": "node",
+                    "id": 1,
+                    "lat": 38.427,
+                    "lon": -78.875,
+                    "tags": { "name": "Dual Fuel", "fuel:e85": "yes", "fuel:e15": "yes" }
+                },
+                {
+                    "type": "way",
+                    "id": 2,
+                    "center": { "lat": 39.0, "lon": -79.0 },
+                    "tags": { "fuel:e85": "yes" }
+                },
+                {
+                    "type": "node",
+                    "id": 3,
+                    "lat": 40.0,
+                    "lon": -80.0,
+                    "tags": { "fuel:e15": "yes" }
+                },
+                {
+                    "type": "node",
+                    "id": 4,
+                    "lat": 41.0,
+                    "lon": -81.0,
+                    "tags": { "name": "Gas Only" }
+                }
+            ]
+        });
+        let raw = serde_json::to_vec(&fixture).unwrap_or_default();
+        let parsed = osm::parse_overpass_json(&raw);
+        assert!(parsed.is_ok());
+        if let Ok(list) = parsed {
+            assert_eq!(list.len(), 3);
+            let dual = list.iter().find(|s| s.id == "osm:node:1");
+            assert!(dual.is_some());
+            if let Some(st) = dual {
+                assert!(st.offers_fuel(FuelType::E85));
+                assert!(st.offers_fuel(FuelType::E15));
+            }
+            let e85 = list.iter().find(|s| s.id == "osm:way:2");
+            assert!(e85.is_some());
+            if let Some(st) = e85 {
+                assert_eq!(st.name, "E85 Station");
+                assert!(st.offers_fuel(FuelType::E85));
+                assert!(!st.offers_fuel(FuelType::E15));
+            }
+            let e15 = list.iter().find(|s| s.id == "osm:node:3");
+            assert!(e15.is_some());
+            if let Some(st) = e15 {
+                assert_eq!(st.name, "E15 Station");
+                assert!(st.offers_fuel(FuelType::E15));
+                assert!(!st.offers_fuel(FuelType::E85));
+            }
+        }
+    }
 }

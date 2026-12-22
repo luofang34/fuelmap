@@ -39,6 +39,8 @@ jobs:
           ./target/release/fuelmap-ingest ingest \
             --output-dir dist \
             --community-dir data/community \
+            --include-osm-e15 \
+            --osm-best-effort \
             --min-e85 1000 \
             --min-bd 500 \
             --min-rd 200
