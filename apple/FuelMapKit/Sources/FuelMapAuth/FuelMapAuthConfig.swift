@@ -40,7 +40,7 @@ public struct PasskeyAuthEnvironment: Sendable, Equatable {
         OidcSettings(
             issuer: issuer,
             clientId: clientId,
-            redirectURI: redirectURI,
+            redirectUri: redirectURI,
             scopes: ["openid"]
         )
     }

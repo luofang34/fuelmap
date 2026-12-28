@@ -34,14 +34,14 @@ cargo run --manifest-path "$repo_root/Cargo.toml" -p fuelmap-ffi --features bind
   --out-dir "$swift_out"
 
 mv -f "$swift_out"/*.h "$headers_out/"
-mv -f "$swift_out"/*.modulemap "$headers_out/module.modulemap"
+rm -f "$swift_out"/*.modulemap
 
 rm -rf "$xcf_path"
 echo "==> Creating $xcf_path"
 xcodebuild -create-xcframework \
-  -library "$repo_root/target/aarch64-apple-darwin/release/libfuelmap_ffi.a" -headers "$headers_out" \
-  -library "$repo_root/target/aarch64-apple-ios/release/libfuelmap_ffi.a" -headers "$headers_out" \
-  -library "$repo_root/target/aarch64-apple-ios-sim/release/libfuelmap_ffi.a" -headers "$headers_out" \
+  -library "$repo_root/target/aarch64-apple-darwin/release/libfuelmap_ffi.a" \
+  -library "$repo_root/target/aarch64-apple-ios/release/libfuelmap_ffi.a" \
+  -library "$repo_root/target/aarch64-apple-ios-sim/release/libfuelmap_ffi.a" \
   -output "$xcf_path"
 
 echo "==> Ready: $xcf_path"

@@ -99,7 +99,9 @@ struct StationDetailSheet: View {
             }
             .task {
                 isFavorite = (try? engine.listFavorites().contains { $0.stationId == station.id }) ?? false
-                preferredNav = (try? engine.preferredNavApp()) ?? .appleMaps
+                if let pref = try? engine.preferredNavApp() {
+                    preferredNav = pref
+                }
                 if let saved = try? engine.getStationNote(stationId: station.id) {
                     noteText = saved.note
                     testedEPct = saved.testedEPct.map(String.init) ?? ""

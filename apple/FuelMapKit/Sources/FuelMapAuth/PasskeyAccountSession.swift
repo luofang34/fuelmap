@@ -7,9 +7,16 @@ public actor PasskeyAccountSession {
     public let environment: PasskeyAuthEnvironment
     private let session: OidcSession
 
-    public init(environment: PasskeyAuthEnvironment = .staging) {
+    public init(
+        environment: PasskeyAuthEnvironment = .staging,
+        store: (any OidcRefreshTokenStore)? = nil
+    ) {
         self.environment = environment
-        self.session = OidcSession(settings: environment.oidcSettings)
+        let resolvedStore = store ?? KeychainRefreshTokenStore(service: "authgate." + environment.clientId)
+        self.session = OidcSession(
+            client: OidcClient(settings: environment.oidcSettings),
+            store: resolvedStore
+        )
     }
 
     public func accessToken() async throws -> String {

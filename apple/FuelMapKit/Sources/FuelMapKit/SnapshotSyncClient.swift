@@ -46,7 +46,7 @@ public actor SnapshotSyncClient {
         }
 
         let installed = try engine.installCompressedSnapshot(
-            compressedZst: [UInt8](archiveData),
+            compressedZst: archiveData,
             manifestJson: manifestJSON,
             targetSqlitePath: targetSQLiteURL.path
         )

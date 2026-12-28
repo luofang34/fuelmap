@@ -33,6 +33,9 @@ DerivedData/
 .swiftpm/
 xcuserdata/
 apple/build/
+apple/FuelMapKit/Sources/FuelMapKit/Generated/
+apple/FuelMapKit/Sources/fuelmap_ffiFFI/include/*.h
+apple/App/Sources/Info.plist
 *.ipa
 *.dSYM.zip
 *.dSYM

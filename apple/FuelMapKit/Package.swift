@@ -39,6 +39,20 @@ let package = Package(
             dependencies: [
                 "FuelMapAuth",
                 "fuelmap_ffiFFI",
+            ],
+            linkerSettings: [
+                .linkedFramework("Security"),
+                .linkedFramework("Foundation"),
+                .linkedLibrary("c++"),
+                .linkedLibrary("z"),
+                .linkedLibrary("sqlite3"),
+            ]
+        ),
+        .testTarget(
+            name: "FuelMapKitTests",
+            dependencies: [
+                "FuelMapKit",
+                "FuelMapAuth",
             ]
         ),
     ]

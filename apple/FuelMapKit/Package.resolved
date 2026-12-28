@@ -1,0 +1,14 @@
+{
+  "originHash" : "39ed13a016a33ee72a689d2e82e802c9221085f2b5cbbf7957a19e974dfb2982",
+  "pins" : [
+    {
+      "identity" : "authgate",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/SokolySystems/authgate.git",
+      "state" : {
+        "revision" : "9d5b264ba4bda0b88aebdb3d11bbfc566e5f4f92"
+      }
+    }
+  ],
+  "version" : 3
+}
