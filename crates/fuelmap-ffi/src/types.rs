@@ -1,6 +1,9 @@
 //! UniFFI value records, enums, and error types exposed by `fuelmap-ffi`.
 
 mod convert;
+mod mobility;
+
+pub use mobility::*;
 
 use std::collections::HashMap;
 
@@ -100,6 +103,8 @@ pub enum FfiBasemapSource {
         /// Archive URI (`pmtiles://` prefix added if omitted).
         uri: String,
     },
+    /// Omit vector basemap source (offline topo-only relief mode).
+    None,
 }
 
 /// Single fuel offer available at a station.

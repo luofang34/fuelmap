@@ -141,13 +141,23 @@ FuelMap is an offline-first, cross-platform alternative fuel station map powered
 
 ---
 
-## 5. Basemap & PMTiles Strategy
+## 5. Globe Projection, Basemap, Offline Topo Packs & PMTiles Strategy
 
+- **Engine Across All Platforms (`maplibre-rs`):** Standardize on `maplibre-rs` (`~/maplibre-rs-experimental`) everywhere — iOS/iPadOS now, Android later, and Web WASM next (no MapLibre GL JS fork).
+- **Default Globe Projection:** `fuelmap-core::StyleConfig` defaults to `"projection": { "type": "globe" }` with `"sky": {}` and runtime switching to `mercator` or `vertical-perspective` (`MapController::set_projection` + globe-aware `drag_screen` / `zoom_by`).
 - **Default Online Basemap:** [OpenFreeMap](https://openfreemap.org/) (`tiles.openfreemap.org`, OpenMapTiles schema) with persistent on-disk HTTP caching (`cache_dir`) and bundled Noto Sans PBF glyphs.
 - **Theme Parity:** `fuelmap-core` builds matching Light and Dark MapLibre Style JSON documents synced automatically with OS appearance.
-- **First-Class `pmtiles://` Support:**
-  - The style builder accepts either the OpenFreeMap source or a `pmtiles://` URI (local bundle path, downloaded file path, or remote archive URL).
-  - Supports an optional bundled low-zoom `world_basemap.pmtiles` fallback for offline overview rendering and future regional offline `.pmtiles` packs without changing app or layer code.
+- **Offline Topo DEM & Regional PMTiles Packs:**
+  - `scripts/build-offline-topo-pack.py` generates PMTiles v3 archives (`world_basemap.pmtiles`, regional Terrarium DEM topo `.pmtiles`, optional Noto Sans glyph PBFs) and `offline_packs.json`.
+  - `fuelmap-core::offline` verifies byte size, SHA-256, and PMTiles v3 magic header before atomic install, persists pack metadata in device-local `user.sqlite` (`offline_packs` table), and resolves styles automatically (`TopoSource::OfflinePmTiles` renders `color-relief` + `hillshade` + optional 3D `terrain` completely offline even without vector road tiles or remote glyphs).
+
+## 5b. Navigation Handoff & Future Driving Map Growth
+
+- **One-Tap Navigation Handoff (Shared in Rust):** `fuelmap-core::nav` builds RFC 3986-encoded native URI schemes + HTTPS fallbacks for Apple Maps (`maps://` / `https://maps.apple.com/`), Google Maps (`comgooglemaps://` / `https://www.google.com/maps/dir/`), and Waze (`waze://` / `https://waze.com/ul`), with preferred default app persisted in device-local `user.sqlite` (`local_preferences`).
+- **Driving Map Seam (`fuelmap-core::driving` + `catalog/corridor.rs`):** Pure-Rust, WASM-safe primitives prepared for full turn-by-turn driving evolution without changing UI shells:
+  - `CameraFollowMode` (`Free`, `FollowNorthUp`, `DrivingCourseUp`) + `compute_driving_camera` (lower-third viewport padding, speed-adaptive zoom, pitch, and course bearing).
+  - `driving_route` and `user_location` GeoJSON style layers + `route_to_geojson` / `user_location_to_geojson`.
+  - `StationCatalog::query_corridor` (R-tree envelope + tangent-plane point-to-segment detour and along-route ordering) and `RouteProvider` trait seam for future Valhalla/OSRM/offline routing packs (`OfflinePackKind::RoutingGraph`).
 
 ---
 
@@ -175,4 +185,4 @@ Aligned with `maplibre-rs-experimental` and `Simulate`:
 2. **Phase 1 — Reusable `MapLibreKit` SDK (`~/maplibre-rs-experimental`):** UniFFI-backed `maplibre-ffi` upgrades (camera/gestures, async GeoJSON, queries, idle frame pacing) + zero-copy Metal surface shim + `apple/MapLibreKit` SwiftPM package + headless/macOS smoke verification.
 3. **Phase 2 — Fuel Data Core & Serverless Pipeline:** `crates/fuelmap-core` (schema, SQLite + `rstar`, filters, blend calculator, Loro E2EE `user.sqlite`, community overlay merger, Light/Dark OpenFreeMap + `pmtiles://` style builder), `crates/fuelmap-ingest` (AFDC + optional OSM E15 + overlay validation), and GitHub Actions workflow deploying `manifest.json` + `stations.sqlite.zst` with `NREL_API_KEY`.
 4. **Phase 3 — iOS & iPadOS MVP:** `crates/fuelmap-ffi` (UniFFI → `FuelMapCore.xcframework`) and SwiftUI app (`apple/`) with clustering, fuel filter chips, station detail sheet, navigation handoff, ethanol blend calculator, favorites/notes, and offline atomic sync.
-5. **Phase 4 — Android & Expansion:** Direct `ANativeWindow` surface in `maplibre-android`, UniFFI Kotlin bindings, Jetpack Compose + Material 3 shell, gaseous fuels (`CNG`, `LPG`, `LNG`, `HY`), route corridor search, and downloadable regional `.pmtiles` packs.
+5. **Phase 4 — Web (`maplibre-rs` WASM), Android & Full Driving:** `maplibre-rs` WASM build on GitHub Pages sharing `fuelmap-core`, direct `ANativeWindow` surface in `maplibre-android`, UniFFI Kotlin bindings, Jetpack Compose + Material 3 shell, gaseous fuels (`CNG`, `LPG`, `LNG`, `HY`), and Valhalla/OSRM/offline `RouteProvider` turn-by-turn navigation.

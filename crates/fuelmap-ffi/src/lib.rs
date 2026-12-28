@@ -7,10 +7,12 @@ mod types;
 
 pub use engine::FuelMapEngine;
 pub use types::{
-    FfiAccessType, FfiBasemapSource, FfiBlendInput, FfiBlendPlan, FfiDataSource, FfiFavorite,
-    FfiFuelOffer, FfiFuelType, FfiGeoBounds, FfiManifest, FfiMapTheme, FfiPinSprite, FfiStation,
-    FfiStationDistance, FfiStationFilter, FfiStationNote, FfiStationStatus, FfiVehicleProfile,
-    FuelMapFfiError,
+    FfiAccessType, FfiBasemapSource, FfiBlendInput, FfiBlendPlan, FfiCameraFollowMode, FfiCoord,
+    FfiCorridorStation, FfiDataSource, FfiDemEncoding, FfiDrivingCameraTarget, FfiFavorite,
+    FfiFuelOffer, FfiFuelType, FfiGeoBounds, FfiInstalledOfflinePack, FfiLocationFix, FfiManifest,
+    FfiMapProjection, FfiMapTheme, FfiNavApp, FfiNavLaunchUrls, FfiNavTarget, FfiOfflinePackKind,
+    FfiPinSprite, FfiStation, FfiStationDistance, FfiStationFilter, FfiStationNote,
+    FfiStationStatus, FfiStyleConfig, FfiTopoSource, FfiVehicleProfile, FuelMapFfiError,
 };
 
 uniffi::setup_scaffolding!();

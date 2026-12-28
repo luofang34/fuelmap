@@ -1,18 +1,22 @@
 //! Thread-safe UniFFI [`FuelMapEngine`] coordinating read-only `stations.sqlite` and `user.sqlite`.
 
+mod mobility;
+
 use std::path::Path;
 use std::sync::{Mutex, RwLock};
 
 use fuelmap_core::{
     CatalogManifest, E2eeKeyMaterial, FuelMapError, GeoBounds, StationCatalog, SyncPullWire,
-    UserStore, atomic_install_compressed_snapshot, build_map_style_json, calculate_blend,
-    generate_fuel_pin_sprites, stations_to_geojson,
+    UserStore, atomic_install_compressed_snapshot, build_map_style_json, build_style_json,
+    calculate_blend, compute_driving_camera, generate_fuel_pin_sprites, stations_to_geojson,
 };
 
 use crate::types::{
-    FfiBasemapSource, FfiBlendInput, FfiBlendPlan, FfiFavorite, FfiGeoBounds, FfiManifest,
-    FfiMapTheme, FfiPinSprite, FfiStation, FfiStationDistance, FfiStationFilter, FfiStationNote,
-    FfiVehicleProfile, FuelMapFfiError,
+    FfiBasemapSource, FfiBlendInput, FfiBlendPlan, FfiCameraFollowMode, FfiCoord,
+    FfiCorridorStation, FfiDrivingCameraTarget, FfiFavorite, FfiGeoBounds, FfiInstalledOfflinePack,
+    FfiLocationFix, FfiManifest, FfiMapProjection, FfiMapTheme, FfiNavApp, FfiNavLaunchUrls,
+    FfiNavTarget, FfiPinSprite, FfiStation, FfiStationDistance, FfiStationFilter, FfiStationNote,
+    FfiStyleConfig, FfiVehicleProfile, FuelMapFfiError,
 };
 
 /// Thread-safe facade exposed to Swift 6 and Kotlin over FuelMap's split SQLite stores.
@@ -260,6 +264,115 @@ impl FuelMapEngine {
         let store = self.user_store.lock().map_err(|_| FuelMapFfiError::Lock)?;
         let push = store.build_encrypted_push(&user_id, &doc_id, &keys, include_snapshot)?;
         serde_json::to_string(&push).map_err(|e| FuelMapFfiError::from(FuelMapError::Json(e)))
+    }
+
+    /// Builds a MapLibre Style v8 JSON document from a full [`FfiStyleConfig`] (Globe, topo DEM,
+    /// offline PMTiles, Light/Dark, and driving overlays).
+    pub fn build_style_json_v2(&self, config: FfiStyleConfig) -> String {
+        build_style_json(&config.into())
+    }
+
+    /// Resolves the best [`FfiStyleConfig`] for connectivity and locally installed offline packs.
+    pub fn resolve_style_config(
+        &self,
+        theme: FfiMapTheme,
+        projection: FfiMapProjection,
+        online_available: bool,
+        enable_3d_terrain: bool,
+    ) -> Result<FfiStyleConfig, FuelMapFfiError> {
+        mobility::resolve_style_config_helper(
+            &self.user_store,
+            theme,
+            projection,
+            online_available,
+            enable_3d_terrain,
+        )
+    }
+
+    /// Validates, atomically installs, and persists an offline pack in `user.sqlite`.
+    pub fn install_offline_pack(
+        &self,
+        bytes: Vec<u8>,
+        descriptor_json: String,
+        packs_dir: String,
+    ) -> Result<FfiInstalledOfflinePack, FuelMapFfiError> {
+        mobility::install_offline_pack_helper(
+            &self.user_store,
+            &bytes,
+            &descriptor_json,
+            &packs_dir,
+        )
+    }
+
+    /// Lists all locally installed offline packs from `user.sqlite`.
+    pub fn list_offline_packs(&self) -> Result<Vec<FfiInstalledOfflinePack>, FuelMapFfiError> {
+        let store = self.user_store.lock().map_err(|_| FuelMapFfiError::Lock)?;
+        Ok(store
+            .list_offline_packs()?
+            .into_iter()
+            .map(FfiInstalledOfflinePack::from)
+            .collect())
+    }
+
+    /// Removes an installed offline pack row and deletes its local file if present.
+    pub fn remove_offline_pack(&self, pack_id: String) -> Result<bool, FuelMapFfiError> {
+        let store = self.user_store.lock().map_err(|_| FuelMapFfiError::Lock)?;
+        Ok(store.remove_offline_pack(&pack_id)?.is_some())
+    }
+
+    /// Builds native and HTTPS fallback deeplinks for Apple Maps, Google Maps, and Waze.
+    pub fn build_navigation_links(
+        &self,
+        target: FfiNavTarget,
+    ) -> Result<Vec<FfiNavLaunchUrls>, FuelMapFfiError> {
+        mobility::build_nav_links_helper(target)
+    }
+
+    /// Stores or clears the user's preferred external turn-by-turn navigation app.
+    pub fn set_preferred_nav_app(&self, app: Option<FfiNavApp>) -> Result<(), FuelMapFfiError> {
+        let store = self.user_store.lock().map_err(|_| FuelMapFfiError::Lock)?;
+        Ok(store.set_preferred_nav_app(app.map(Into::into))?)
+    }
+
+    /// Reads the user's preferred external turn-by-turn navigation app, if set.
+    pub fn preferred_nav_app(&self) -> Result<Option<FfiNavApp>, FuelMapFfiError> {
+        let store = self.user_store.lock().map_err(|_| FuelMapFfiError::Lock)?;
+        Ok(store.preferred_nav_app()?.map(Into::into))
+    }
+
+    /// Queries stations within `corridor_km` of a route polyline, sorted along the route.
+    pub fn query_corridor(
+        &self,
+        polyline: Vec<FfiCoord>,
+        corridor_km: f64,
+        filter: FfiStationFilter,
+        limit: u32,
+    ) -> Result<Vec<FfiCorridorStation>, FuelMapFfiError> {
+        mobility::query_corridor_helper(&self.catalog, polyline, corridor_km, filter, limit)
+    }
+
+    /// Computes target camera pose and bottom padding for follow / Course-Up driving modes.
+    pub fn compute_driving_camera(
+        &self,
+        fix: FfiLocationFix,
+        mode: FfiCameraFollowMode,
+        viewport_height_px: f64,
+        fallback_zoom: f64,
+        fallback_bearing_deg: f64,
+    ) -> Option<FfiDrivingCameraTarget> {
+        compute_driving_camera(
+            &fix.into(),
+            mode.into(),
+            viewport_height_px,
+            fallback_zoom,
+            fallback_bearing_deg,
+        )
+        .map(Into::into)
+    }
+
+    /// Serializes a GPS location fix into a MapLibre GeoJSON `FeatureCollection`.
+    pub fn user_location_geojson(&self, fix: FfiLocationFix) -> Result<String, FuelMapFfiError> {
+        mobility::location_geojson_helper(fix)
     }
 
     /// Decrypts and merges a `doc-sync` pull JSON response into local Loro state.

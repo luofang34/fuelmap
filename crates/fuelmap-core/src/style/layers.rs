@@ -55,27 +55,33 @@ const fn palette(theme: MapTheme) -> Palette {
     }
 }
 
-pub(super) fn basemap_layers(theme: MapTheme) -> Vec<Value> {
+pub(super) fn background_layer(theme: MapTheme) -> Value {
     let p = palette(theme);
-    vec![
-        json!({
-            "id": "background",
-            "type": "background",
-            "paint": { "background-color": p.bg },
-        }),
+    json!({
+        "id": "background",
+        "type": "background",
+        "paint": { "background-color": p.bg },
+    })
+}
+
+pub(super) fn basemap_layers(theme: MapTheme, has_topo: bool, has_glyphs: bool) -> Vec<Value> {
+    let p = palette(theme);
+    let land_opacity = if has_topo { 0.28 } else { 0.6 };
+    let park_opacity = if has_topo { 0.28 } else { 1.0 };
+    let mut layers = vec![
         json!({
             "id": "landuse-residential",
             "type": "fill",
             "source": "openmaptiles",
             "source-layer": "landuse",
-            "paint": { "fill-color": p.landuse, "fill-opacity": 0.6 },
+            "paint": { "fill-color": p.landuse, "fill-opacity": land_opacity },
         }),
         json!({
             "id": "park",
             "type": "fill",
             "source": "openmaptiles",
             "source-layer": "park",
-            "paint": { "fill-color": p.park },
+            "paint": { "fill-color": p.park, "fill-opacity": park_opacity },
         }),
         json!({
             "id": "water",
@@ -123,7 +129,9 @@ pub(super) fn basemap_layers(theme: MapTheme) -> Vec<Value> {
             "filter": ["==", ["get", "class"], "motorway"],
             "paint": { "line-color": p.highway, "line-width": 2.6 },
         }),
-        json!({
+    ];
+    if has_glyphs {
+        layers.push(json!({
             "id": "place-city",
             "type": "symbol",
             "source": "openmaptiles",
@@ -139,13 +147,14 @@ pub(super) fn basemap_layers(theme: MapTheme) -> Vec<Value> {
                 "text-halo-color": p.label_halo,
                 "text-halo-width": 1.2,
             },
-        }),
-    ]
+        }));
+    }
+    layers
 }
 
-pub(super) fn fuel_station_layers(theme: MapTheme) -> Vec<Value> {
+pub(super) fn fuel_station_layers(theme: MapTheme, has_glyphs: bool) -> Vec<Value> {
     let p = palette(theme);
-    vec![
+    let mut layers = vec![
         json!({
             "id": "fuel-clusters",
             "type": "circle",
@@ -157,18 +166,6 @@ pub(super) fn fuel_station_layers(theme: MapTheme) -> Vec<Value> {
                 "circle-stroke-width": 2.0,
                 "circle-stroke-color": p.cluster_stroke,
             },
-        }),
-        json!({
-            "id": "fuel-cluster-count",
-            "type": "symbol",
-            "source": "fuel_stations",
-            "filter": ["has", "point_count"],
-            "layout": {
-                "text-field": ["get", "point_count_abbreviated"],
-                "text-font": ["Noto Sans Bold"],
-                "text-size": 12,
-            },
-            "paint": { "text-color": "#ffffff" },
         }),
         json!({
             "id": "fuel-stations-pin",
@@ -200,7 +197,21 @@ pub(super) fn fuel_station_layers(theme: MapTheme) -> Vec<Value> {
                 "circle-stroke-color": p.pin_stroke,
             },
         }),
-        json!({
+    ];
+    if has_glyphs {
+        layers.push(json!({
+            "id": "fuel-cluster-count",
+            "type": "symbol",
+            "source": "fuel_stations",
+            "filter": ["has", "point_count"],
+            "layout": {
+                "text-field": ["get", "point_count_abbreviated"],
+                "text-font": ["Noto Sans Bold"],
+                "text-size": 12,
+            },
+            "paint": { "text-color": "#ffffff" },
+        }));
+        layers.push(json!({
             "id": "fuel-stations-label",
             "type": "symbol",
             "source": "fuel_stations",
@@ -218,6 +229,7 @@ pub(super) fn fuel_station_layers(theme: MapTheme) -> Vec<Value> {
                 "text-halo-color": p.label_halo,
                 "text-halo-width": 1.4,
             },
-        }),
-    ]
+        }));
+    }
+    layers
 }

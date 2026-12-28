@@ -99,6 +99,17 @@ impl From<FfiBasemapSource> for BasemapSource {
         match value {
             FfiBasemapSource::OpenFreeMap => Self::OpenFreeMap,
             FfiBasemapSource::PmTiles { uri } => Self::PmTiles { uri },
+            FfiBasemapSource::None => Self::None,
+        }
+    }
+}
+
+impl From<BasemapSource> for FfiBasemapSource {
+    fn from(value: BasemapSource) -> Self {
+        match value {
+            BasemapSource::OpenFreeMap => Self::OpenFreeMap,
+            BasemapSource::PmTiles { uri } => Self::PmTiles { uri },
+            BasemapSource::None => Self::None,
         }
     }
 }

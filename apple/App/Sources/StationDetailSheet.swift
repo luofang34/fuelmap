@@ -1,5 +1,4 @@
 import FuelMapKit
-import MapKit
 import SwiftUI
 
 struct StationDetailSheet: View {
@@ -7,28 +6,52 @@ struct StationDetailSheet: View {
     let engine: FuelMapEngine
 
     @State private var isFavorite = false
+    @State private var preferredNav: FfiNavApp = .appleMaps
     @State private var noteText = ""
     @State private var testedEPct = ""
 
     var body: some View {
         NavigationStack {
             List {
-                Section("Location") {
-                    Text(formattedAddress)
+                Section("Location & Navigation") {
+                    if !formattedAddress.isEmpty {
+                        Text(formattedAddress)
+                    }
                     if let hours = station.hours {
                         Label(hours, systemImage: "clock")
                     }
                     if let phone = station.phone {
                         Label(phone, systemImage: "phone")
                     }
+                    Button {
+                        launchNav(preferredNav)
+                    } label: {
+                        Label(
+                            "Navigate with \(NavigationLauncher.displayName(for: preferredNav))",
+                            systemImage: "arrow.triangle.turn.up.right.diamond.fill"
+                        )
+                        .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+
                     HStack {
-                        Button("Apple Maps") { openAppleMaps() }
+                        Button("Apple Maps") { launchNav(.appleMaps) }
                         Spacer()
-                        Button("Google Maps") { openGoogleMaps() }
+                        Button("Google Maps") { launchNav(.googleMaps) }
                         Spacer()
-                        Button("Waze") { openWaze() }
+                        Button("Waze") { launchNav(.waze) }
                     }
                     .buttonStyle(.bordered)
+                    .controlSize(.small)
+
+                    Picker("Default Nav App", selection: $preferredNav) {
+                        Text("Apple Maps").tag(FfiNavApp.appleMaps)
+                        Text("Google Maps").tag(FfiNavApp.googleMaps)
+                        Text("Waze").tag(FfiNavApp.waze)
+                    }
+                    .onChange(of: preferredNav) { _, next in
+                        try? engine.setPreferredNavApp(app: next)
+                    }
                 }
 
                 Section("Available Fuels") {
@@ -56,7 +79,11 @@ struct StationDetailSheet: View {
                         .keyboardType(.numberPad)
                     Button("Save Note") {
                         let parsed = UInt8(testedEPct.trimmingCharacters(in: .whitespaces))
-                        _ = try? engine.setStationNote(stationId: station.id, note: noteText, testedEPct: parsed)
+                        _ = try? engine.setStationNote(
+                            stationId: station.id,
+                            note: noteText,
+                            testedEPct: parsed
+                        )
                     }
                 }
             }
@@ -72,6 +99,7 @@ struct StationDetailSheet: View {
             }
             .task {
                 isFavorite = (try? engine.listFavorites().contains { $0.stationId == station.id }) ?? false
+                preferredNav = (try? engine.preferredNavApp()) ?? .appleMaps
                 if let saved = try? engine.getStationNote(stationId: station.id) {
                     noteText = saved.note
                     testedEPct = saved.testedEPct.map(String.init) ?? ""
@@ -86,21 +114,12 @@ struct StationDetailSheet: View {
             .joined(separator: ", ")
     }
 
-    private func openAppleMaps() {
-        let item = MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: station.latitude, longitude: station.longitude)))
-        item.name = station.name
-        item.openInMaps()
-    }
-
-    private func openGoogleMaps() {
-        if let url = URL(string: "comgooglemaps://?daddr=\(station.latitude),\(station.longitude)&directionsmode=driving") {
-            UIApplication.shared.open(url)
-        }
-    }
-
-    private func openWaze() {
-        if let url = URL(string: "waze://?ll=\(station.latitude),\(station.longitude)&navigate=yes") {
-            UIApplication.shared.open(url)
-        }
+    private func launchNav(_ app: FfiNavApp) {
+        NavigationLauncher.open(
+            app: app,
+            station: station,
+            formattedAddress: formattedAddress.isEmpty ? nil : formattedAddress,
+            engine: engine
+        )
     }
 }

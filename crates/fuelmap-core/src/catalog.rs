@@ -1,5 +1,6 @@
 //! SQLite + `rstar` station catalog reader, writer, compression, and atomic sync installation.
 
+mod corridor;
 #[cfg(feature = "native")]
 mod sync;
 #[cfg(feature = "native")]

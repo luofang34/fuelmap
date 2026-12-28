@@ -4,11 +4,13 @@
 
 use fuelmap_core::{
     AccessType, CatalogWriter, DOC_FAVORITES, DataSource, EthanolBlend, FuelMetadata, FuelOffer,
-    FuelType, Station, StationStatus, SyncPullWire, SyncPushWire, SyncServerOpWire,
+    FuelType, GeoBounds, OfflinePackDescriptor, OfflinePackKind, Station, StationStatus,
+    SyncPullWire, SyncPushWire, SyncServerOpWire, compute_sha256_hex,
 };
 use fuelmap_ffi::{
-    FfiBasemapSource, FfiBlendInput, FfiFuelType, FfiGeoBounds, FfiMapTheme, FfiStationFilter,
-    FfiVehicleProfile, FuelMapEngine,
+    FfiBasemapSource, FfiBlendInput, FfiCameraFollowMode, FfiCoord, FfiFuelType, FfiGeoBounds,
+    FfiLocationFix, FfiMapProjection, FfiMapTheme, FfiNavApp, FfiNavTarget, FfiStationFilter,
+    FfiTopoSource, FfiVehicleProfile, FuelMapEngine,
 };
 
 fn test_stations() -> Vec<Station> {
@@ -201,4 +203,122 @@ fn ffi_engine_end_to_end_catalog_blend_style_and_sync() {
         .unwrap();
     assert_eq!(engine_b.list_favorites().unwrap().len(), 1);
     assert_eq!(engine_b.list_favorites().unwrap()[0].station_id, "afdc:101");
+}
+
+#[test]
+fn ffi_globe_offline_packs_navigation_and_driving() {
+    let dir = tempfile::tempdir().unwrap();
+    let bundle_dir = dir.path().join("bundle");
+    let manifest = CatalogWriter::write_bundle(&bundle_dir, &test_stations(), None).unwrap();
+    let zst_bytes = std::fs::read(bundle_dir.join("stations.sqlite.zst")).unwrap();
+    let installed_catalog = dir.path().join("stations.sqlite");
+    let user_db = dir.path().join("user.sqlite");
+    let packs_dir = dir.path().join("packs");
+
+    let engine = FuelMapEngine::new(None, user_db.to_string_lossy().into_owned()).unwrap();
+    let _ = engine
+        .install_compressed_snapshot(
+            zst_bytes,
+            serde_json::to_string(&manifest).unwrap(),
+            installed_catalog.to_string_lossy().into_owned(),
+        )
+        .unwrap();
+
+    // Install synthetic PMTiles v3 topo DEM pack and resolve offline style.
+    let mut pmtiles = vec![0_u8; 160];
+    pmtiles[0..7].copy_from_slice(b"PMTiles");
+    pmtiles[7] = 3;
+    let desc = OfflinePackDescriptor {
+        id: "midwest-topo".to_owned(),
+        name: "Midwest Topo".to_owned(),
+        kind: OfflinePackKind::RegionalTopoDem,
+        region_code: "us-mw".to_owned(),
+        bounds: GeoBounds::new(40.0, -96.0, 44.0, -90.0),
+        min_zoom: 0,
+        max_zoom: 8,
+        sha256: compute_sha256_hex(&pmtiles),
+        byte_size: pmtiles.len() as u64,
+        download_url: "packs/midwest-topo.pmtiles".to_owned(),
+        attribution: "© Mapterhorn".to_owned(),
+    };
+    let installed_pack = engine
+        .install_offline_pack(
+            pmtiles,
+            serde_json::to_string(&desc).unwrap(),
+            packs_dir.to_string_lossy().into_owned(),
+        )
+        .unwrap();
+    assert_eq!(installed_pack.id, "midwest-topo");
+    assert_eq!(engine.list_offline_packs().unwrap().len(), 1);
+
+    let cfg = engine
+        .resolve_style_config(FfiMapTheme::Dark, FfiMapProjection::Globe, false, true)
+        .unwrap();
+    assert_eq!(cfg.basemap, FfiBasemapSource::None);
+    assert!(matches!(cfg.topo, FfiTopoSource::OfflinePmTiles { .. }));
+    let style_json = engine.build_style_json_v2(cfg);
+    assert!(style_json.contains("\"globe\""));
+    assert!(style_json.contains("pmtiles://file://"));
+    assert!(!style_json.contains("https://"));
+
+    assert!(
+        engine
+            .remove_offline_pack("midwest-topo".to_owned())
+            .unwrap()
+    );
+    assert!(engine.list_offline_packs().unwrap().is_empty());
+
+    // Navigation links & preference persistence.
+    let links = engine
+        .build_navigation_links(FfiNavTarget {
+            latitude: 41.5868,
+            longitude: -93.6250,
+            label: "Heartland E85".to_owned(),
+            address: Some("100 Grand Ave".to_owned()),
+        })
+        .unwrap();
+    assert_eq!(links.len(), 3);
+    engine
+        .set_preferred_nav_app(Some(FfiNavApp::GoogleMaps))
+        .unwrap();
+    assert_eq!(
+        engine.preferred_nav_app().unwrap(),
+        Some(FfiNavApp::GoogleMaps)
+    );
+
+    // Driving Course-Up camera, location GeoJSON, and corridor search.
+    let fix = FfiLocationFix {
+        latitude: 41.5868,
+        longitude: -93.6250,
+        course_deg: Some(180.0),
+        speed_mps: Some(28.0),
+        horizontal_accuracy_m: Some(6.0),
+    };
+    let cam = engine
+        .compute_driving_camera(fix, FfiCameraFollowMode::DrivingCourseUp, 900.0, 14.0, 0.0)
+        .unwrap();
+    assert!((cam.bearing_deg - 180.0).abs() < 1e-6);
+    assert!(cam.padding_bottom > 250.0);
+    let loc_geo = engine.user_location_geojson(fix).unwrap();
+    assert!(loc_geo.contains("Point"));
+
+    let corridor = engine
+        .query_corridor(
+            vec![
+                FfiCoord {
+                    latitude: 41.5,
+                    longitude: -93.625,
+                },
+                FfiCoord {
+                    latitude: 41.7,
+                    longitude: -93.625,
+                },
+            ],
+            5.0,
+            FfiStationFilter::default(),
+            10,
+        )
+        .unwrap();
+    assert_eq!(corridor.len(), 1);
+    assert_eq!(corridor[0].station.id, "afdc:101");
 }
