@@ -15,7 +15,7 @@ let package = Package(
     dependencies: [
         .package(
             url: "https://github.com/SokolySystems/authgate.git",
-            revision: "9d5b264ba4bda0b88aebdb3d11bbfc566e5f4f92"
+            revision: "aac91b842acd6bf09edccf63133b2e350937f4c7"
         ),
     ],
     targets: [

@@ -110,6 +110,36 @@ struct FuelMapKitTests {
         let req = try await session.authorizedRequest(for: env.syncBaseURL)
         #expect(req.value(forHTTPHeaderField: "Authorization") == "Bearer test-jwt-token")
     }
+
+    @Test("A 401 soon after sign-in does not send the refresh token before the server takes it")
+    func keepsAccessTokenUntilRefreshIsValid() async throws {
+        // Nothing answers at this address, so a refresh fails the test.
+        let env = PasskeyAuthEnvironment(
+            issuer: try #require(URL(string: "https://auth.example.test/auth/v1/")),
+            relyingPartyId: "auth.example.test",
+            clientId: "fuelmap-ios",
+            redirectURI: try #require(URL(string: "fuelmap://oauth/callback")),
+            syncBaseURL: try #require(URL(string: "https://api.example.test")),
+            submitBaseURL: try #require(URL(string: "https://api.example.test"))
+        )
+        // As Rauthy issues it: valid 420 s after the access token. An earlier use ends the session there.
+        let issued = Int(Date().timeIntervalSince1970)
+        let claims = Data(#"{"iat":\#(issued),"nbf":\#(issued + 420)}"#.utf8).base64EncodedString()
+            .replacingOccurrences(of: "=", with: "")
+        let store = InMemoryTokenStore(
+            snapshot: OidcTokenSnapshot(
+                accessToken: "fresh",
+                accessTokenExpiry: Date().addingTimeInterval(600),
+                refreshToken: "e30.\(claims).c2ln",
+                idToken: nil,
+                receivedAt: Date()
+            )
+        )
+        let session = PasskeyAccountSession(environment: env, store: store)
+        await session.invalidateAccessToken()
+        let req = try await session.authorizedRequest(for: env.syncBaseURL)
+        #expect(req.value(forHTTPHeaderField: "Authorization") == "Bearer fresh")
+    }
 }
 
 private final class InMemoryTokenStore: OidcRefreshTokenStore, OidcTokenSnapshotStore, @unchecked Sendable {
