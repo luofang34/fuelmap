@@ -60,13 +60,15 @@ enum CompassHeading {
     }
 }
 
-/// Apple Maps-style Liquid Glass floating control cluster ported from FlightDeck EFB `PadViewControls`:
-/// Location/Follow cycle, animated 2D/3D flip pill, rotating CompassRose, and anchored Layers popover.
+/// Apple Maps-style Liquid Glass floating control cluster matching the unified vertical capsule:
+/// a single tall pill housing Map/Layers (`map.fill`) on top and Location/Follow below, with the
+/// dynamic `2D` level circle and separate rotating `CompassRose` circle floating cleanly beneath it.
 struct FuelMapControlsCluster: View {
     let liveOrientation: LiveMapOrientation
     let gestureBridge: MapLibreGestureBridge
     let circleSize: CGFloat
     let colorScheme: ColorScheme
+    let isNorthLocked: Bool
     @Binding var followMode: FfiCameraFollowMode
     @Binding var projection: FfiMapProjection
     @Binding var enable3DTerrain: Bool
@@ -93,30 +95,17 @@ struct FuelMapControlsCluster: View {
         let is3DPitched = liveOrientation.is3DPerspective
         let showLevelCircle = (is3DPitched && levelTransitionState != .hidingWhileFlattening)
             || levelTransitionState == .flippingTo3D
-        let showCompass = liveOrientation.isRotated || followMode == .drivingCourseUp
+        let showCompass = liveOrientation.isRotated || !isNorthLocked || followMode != .free
 
-        HStack(alignment: .bottom, spacing: 10) {
+        HStack(alignment: .top, spacing: 10) {
             if isLayersOpen {
                 layersPopover
-                    .transition(.scale(scale: 0.92, anchor: .bottomTrailing).combined(with: .opacity))
+                    .transition(.scale(scale: 0.92, anchor: .topTrailing).combined(with: .opacity))
             }
 
             FuelGlassContainer(spacing: 4) {
                 VStack(spacing: FuelLayoutMetrics.circleSpacing) {
-                    Button {
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        onCycleFollowMode()
-                    } label: {
-                        Image(systemName: followSymbol)
-                            .font(.system(size: circleSize < 46 ? 17.5 : 19, weight: .medium))
-                            .foregroundStyle(followMode == .free ? AnyShapeStyle(.primary) : AnyShapeStyle(Color.accentColor))
-                            .contentTransition(.symbolEffect(.replace.downUp))
-                            .frame(width: circleSize, height: circleSize)
-                            .contentShape(Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .fuelAppleMapGlassCircle(id: "fuelmap.location", in: controlsNamespace, colorScheme: colorScheme)
-                    .accessibilityLabel(followAccessibilityLabel)
+                    unifiedPrimaryCapsule
 
                     if showLevelCircle {
                         Button {
@@ -136,7 +125,7 @@ struct FuelMapControlsCluster: View {
                         }
                         .buttonStyle(.plain)
                         .fuelAppleMapGlassCircle(id: "fuelmap.level", in: controlsNamespace, colorScheme: colorScheme)
-                        .transition(.offset(y: -56).combined(with: .scale(scale: 0.72)).combined(with: .opacity))
+                        .transition(.offset(y: -48).combined(with: .scale(scale: 0.72)).combined(with: .opacity))
                         .accessibilityLabel("Look straight down, return to 2D")
                     }
 
@@ -153,26 +142,9 @@ struct FuelMapControlsCluster: View {
                         }
                         .buttonStyle(.plain)
                         .fuelAppleMapGlassCircle(id: "fuelmap.compass", in: controlsNamespace, colorScheme: colorScheme)
-                        .transition(.offset(y: -56).combined(with: .scale(scale: 0.72)).combined(with: .opacity))
+                        .transition(.offset(y: -48).combined(with: .scale(scale: 0.72)).combined(with: .opacity))
                         .accessibilityLabel("Facing \(CompassHeading.spokenHeading(liveOrientation.bearingDeg)), turn back to north")
                     }
-
-                    Button {
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
-                            isLayersOpen.toggle()
-                        }
-                    } label: {
-                        Image(systemName: isLayersOpen ? "xmark" : "square.3.layers.3d")
-                            .font(.system(size: circleSize < 46 ? 17 : 18, weight: .medium))
-                            .foregroundStyle(isLayersOpen ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.primary))
-                            .contentTransition(.symbolEffect(.replace))
-                            .frame(width: circleSize, height: circleSize)
-                            .contentShape(Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .fuelAppleMapGlassCircle(id: "fuelmap.layers", in: controlsNamespace, colorScheme: colorScheme)
-                    .accessibilityLabel("Map layers and options")
                 }
             }
             .animation(.spring(response: 0.34, dampingFraction: 0.82), value: showLevelCircle)
@@ -195,6 +167,45 @@ struct FuelMapControlsCluster: View {
                 }
             }
         }
+    }
+
+    /// Single seamless tall Liquid Glass capsule housing Map Layers (top) and Location/Follow (bottom).
+    private var unifiedPrimaryCapsule: some View {
+        let iconSize: CGFloat = circleSize < 46 ? 18.5 : 20
+        return VStack(spacing: 14) {
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
+                    isLayersOpen.toggle()
+                }
+            } label: {
+                Image(systemName: isLayersOpen ? "xmark" : "map.fill")
+                    .font(.system(size: iconSize, weight: .medium))
+                    .foregroundStyle(isLayersOpen ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.primary))
+                    .contentTransition(.symbolEffect(.replace))
+                    .frame(width: circleSize, height: circleSize)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Map layers and options")
+
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                onCycleFollowMode()
+            } label: {
+                Image(systemName: followSymbol)
+                    .font(.system(size: iconSize, weight: .medium))
+                    .foregroundStyle(followMode == .free ? AnyShapeStyle(.primary) : AnyShapeStyle(Color.blue))
+                    .contentTransition(.symbolEffect(.replace.downUp))
+                    .frame(width: circleSize, height: circleSize)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(followAccessibilityLabel)
+        }
+        .padding(.vertical, 6)
+        .frame(width: circleSize)
+        .fuelAppleMapGlassCapsule(id: "fuelmap.primary.capsule", in: controlsNamespace, colorScheme: colorScheme)
     }
 
     private var layersPopover: some View {

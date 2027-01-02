@@ -80,6 +80,30 @@ extension View {
         }
     }
 
+    /// Unified Apple Maps-style Liquid Glass capsule participating in a matched-geometry container.
+    @ViewBuilder
+    func fuelAppleMapGlassCapsule(
+        id: String,
+        in namespace: Namespace.ID,
+        colorScheme: ColorScheme,
+        interactive: Bool = true
+    ) -> some View {
+        if #available(iOS 26.0, *) {
+            let glass: Glass = interactive ? .regular.interactive() : .regular
+            self
+                .glassEffect(glass, in: .capsule)
+                .glassEffectID(id, in: namespace)
+                .glassEffectTransition(.matchedGeometry)
+                .environment(\.colorScheme, colorScheme)
+        } else {
+            self
+                .background(.regularMaterial, in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.6))
+                .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
+                .environment(\.colorScheme, colorScheme)
+        }
+    }
+
     /// Adaptive Liquid Glass rounded card surface for anchored popovers and search results.
     @ViewBuilder
     func fuelGlassRounded(

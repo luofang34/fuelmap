@@ -3,12 +3,13 @@
 mod mobility;
 
 use std::path::Path;
-use std::sync::{Mutex, RwLock};
+use std::sync::{Mutex, OnceLock, RwLock};
 
 use fuelmap_core::{
-    CatalogManifest, E2eeKeyMaterial, FuelMapError, GeoBounds, StationCatalog, SyncPullWire,
-    UserStore, atomic_install_compressed_snapshot, build_map_style_json, build_style_json,
-    calculate_blend, compute_driving_camera, generate_fuel_pin_sprites, stations_to_geojson,
+    CatalogManifest, E2eeKeyMaterial, FuelMapError, GeoBounds, RoadShieldRenderer, StationCatalog,
+    SyncPullWire, UserStore, atomic_install_compressed_snapshot, build_map_style_json,
+    build_style_json, calculate_blend, compute_driving_camera, generate_fuel_pin_sprites,
+    stations_to_geojson,
 };
 
 use crate::types::{
@@ -24,6 +25,7 @@ use crate::types::{
 pub struct FuelMapEngine {
     catalog: RwLock<Option<StationCatalog>>,
     user_store: Mutex<UserStore>,
+    road_shields: OnceLock<Option<RoadShieldRenderer>>,
 }
 
 fn parse_smk(smk_bytes: &[u8]) -> Result<E2eeKeyMaterial, FuelMapFfiError> {
@@ -51,6 +53,7 @@ impl FuelMapEngine {
         Ok(Self {
             catalog: RwLock::new(catalog),
             user_store: Mutex::new(user_store),
+            road_shields: OnceLock::new(),
         })
     }
 
@@ -186,6 +189,26 @@ impl FuelMapEngine {
             .into_iter()
             .map(FfiPinSprite::from)
             .collect()
+    }
+
+    /// Renders an OSM Americana highway shield sprite for a `"roadshield:<net>|<ref>|<name>"` ID.
+    /// Returns `None` cleanly for unknown networks, empty refs, or declined shields.
+    pub fn render_road_shield(&self, image_id: String, pixel_ratio: f32) -> Option<FfiPinSprite> {
+        let renderer = self
+            .road_shields
+            .get_or_init(|| RoadShieldRenderer::bundled().ok())
+            .as_ref()?;
+        renderer
+            .render_rgba8(&image_id, pixel_ratio)
+            .ok()
+            .flatten()
+            .map(|s| FfiPinSprite {
+                id: s.id,
+                width: s.width,
+                height: s.height,
+                rgba: s.rgba,
+                pixel_ratio: s.pixel_ratio,
+            })
     }
 
     /// Calculates exact E85 and pump-gas fill volumes for a target ethanol percentage.

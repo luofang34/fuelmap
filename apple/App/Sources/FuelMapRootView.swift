@@ -6,6 +6,7 @@ import SwiftUI
 struct FuelMapRootView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.displayScale) private var displayScale
 
     @State private var selectedFuels: Set<FfiFuelType> = [.e85, .e15, .e50, .biodiesel, .renewableDiesel]
     @State private var publicOnly = true
@@ -23,7 +24,9 @@ struct FuelMapRootView: View {
     @State private var engine: FuelMapEngine?
     @State private var mapController: MapController?
     @State private var gestureBridge = MapLibreGestureBridge(northLocked: true)
+    @State private var isNorthLocked = true
     @State private var liveOrientation = LiveMapOrientation()
+    @State private var requestedShieldIds: Set<String> = []
     @StateObject private var locationTracker = DeviceLocationTracker()
     @Namespace private var topChromeNamespace
 
@@ -53,6 +56,12 @@ struct FuelMapRootView: View {
                         },
                         onCameraChanged: { pose in
                             liveOrientation.update(from: pose)
+                        },
+                        onMissingImages: { ids in
+                            handleMissingImages(ids)
+                        },
+                        onNorthLockChanged: { locked in
+                            isNorthLocked = locked
                         }
                     )
                     .ignoresSafeArea()
@@ -64,24 +73,20 @@ struct FuelMapRootView: View {
                     )
                 }
 
-                // Safe-area-respecting top chrome row: Liquid Glass search + filter chips + blend button.
-                VStack {
+                // Safe-area-respecting top chrome row + trailing unified Liquid Glass controls directly below.
+                VStack(spacing: 10) {
                     topChromeRow(isCompact: isCompact)
                         .padding(.horizontal, inset)
                         .padding(.top, 6)
-                    Spacer()
-                }
 
-                // Trailing Apple Maps-style Liquid Glass stack (Follow, dynamic 2D/3D, CompassRose, Layers).
-                VStack {
-                    Spacer()
-                    HStack {
+                    HStack(alignment: .top) {
                         Spacer()
                         FuelMapControlsCluster(
                             liveOrientation: liveOrientation,
                             gestureBridge: gestureBridge,
                             circleSize: circleSize,
                             colorScheme: colorScheme,
+                            isNorthLocked: isNorthLocked,
                             followMode: $followMode,
                             projection: $projection,
                             enable3DTerrain: $enable3DTerrain,
@@ -95,8 +100,9 @@ struct FuelMapRootView: View {
                             onOpenBlendCalculator: { showBlendCalculator = true }
                         )
                         .padding(.trailing, inset)
-                        .padding(.bottom, 16)
                     }
+
+                    Spacer()
                 }
             }
             .onChange(of: locationTracker.latestFix) { _, fix in
@@ -193,20 +199,26 @@ struct FuelMapRootView: View {
         guard let mapController else { return }
         let target: MapLibreKit.MapProjection = (next == .globe) ? .globe : .mercator
         try? mapController.setProjection(projection: target)
+        if let cam = try? mapController.camera() {
+            liveOrientation.update(from: cam)
+        }
     }
 
     private func cycleFollowMode(viewportHeight: Double) {
         switch followMode {
         case .free:
             followMode = .followNorthUp
+            isNorthLocked = true
             gestureBridge.northLocked = true
             locationTracker.start()
         case .followNorthUp:
             followMode = .drivingCourseUp
+            isNorthLocked = false
             gestureBridge.northLocked = false
             locationTracker.start()
         case .drivingCourseUp:
             followMode = .free
+            isNorthLocked = true
             gestureBridge.northLocked = true
             mapPadding = EdgePadding(top: 0, right: 0, bottom: 0, left: 0)
         }
@@ -215,6 +227,7 @@ struct FuelMapRootView: View {
 
     private func resetCourseUpToNorth(viewportHeight: Double) {
         followMode = .followNorthUp
+        isNorthLocked = true
         gestureBridge.northLocked = true
         mapPadding = EdgePadding(top: 0, right: 0, bottom: 0, left: 0)
         gestureBridge.animateBearing(to: 0.0, duration: 0.34, lockNorthOnFinish: true)
@@ -323,8 +336,43 @@ struct FuelMapRootView: View {
         guard let engine, let mapController else { return }
         let theme: FfiMapTheme = (colorScheme == .dark) ? .dark : .light
         let style = resolveStyleJSON(engine: engine, theme: theme)
+        requestedShieldIds.removeAll()
         try? mapController.setStyleJson(styleJson: style)
+        for sprite in engine.pinSprites() {
+            try? mapController.addImageRgba8(
+                imageId: sprite.id,
+                width: sprite.width,
+                height: sprite.height,
+                rgba: sprite.rgba,
+                pixelRatio: sprite.pixelRatio,
+                sdf: false
+            )
+        }
         refreshMarkers()
+    }
+
+    private func handleMissingImages(_ ids: [String]) {
+        guard let engine, let mapController else { return }
+        let pending = ids.filter { id in
+            id.hasPrefix("roadshield:") && requestedShieldIds.insert(id).inserted
+        }
+        guard !pending.isEmpty else { return }
+        let dpr = Float(displayScale)
+        Task.detached(priority: .userInitiated) {
+            for id in pending {
+                guard let sprite = engine.renderRoadShield(imageId: id, pixelRatio: dpr) else {
+                    continue
+                }
+                try? mapController.addImageRgba8(
+                    imageId: sprite.id,
+                    width: sprite.width,
+                    height: sprite.height,
+                    rgba: sprite.rgba,
+                    pixelRatio: sprite.pixelRatio,
+                    sdf: false
+                )
+            }
+        }
     }
 
     private func refreshMarkers() {

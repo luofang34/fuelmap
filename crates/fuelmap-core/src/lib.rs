@@ -13,6 +13,7 @@ pub mod geojson;
 pub mod model;
 pub mod nav;
 pub mod offline;
+pub mod shields;
 pub mod style;
 pub mod user_store;
 
@@ -45,6 +46,10 @@ pub use offline::atomic_install_offline_pack;
 pub use offline::{
     InstalledOfflinePack, OfflinePackCatalog, OfflinePackDescriptor, OfflinePackKind,
     resolve_style_config_for_packs,
+};
+pub use shields::{
+    ROADSHIELD_PREFIX, RoadShieldRenderer, ShieldSprite, normalize_network_code,
+    parse_shield_image_id,
 };
 pub use style::{
     BasemapSource, DEFAULT_GLYPHS_URL, DEFAULT_MAPTERHORN_URL, DEFAULT_OPENFREEMAP_URL,

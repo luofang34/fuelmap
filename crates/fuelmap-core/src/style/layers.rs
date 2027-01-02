@@ -129,6 +129,34 @@ pub(super) fn basemap_layers(theme: MapTheme, has_topo: bool, has_glyphs: bool) 
             "filter": ["==", ["get", "class"], "motorway"],
             "paint": { "line-color": p.highway, "line-width": 2.6 },
         }),
+        json!({
+            "id": "road-shields",
+            "type": "symbol",
+            "source": "openmaptiles",
+            "source-layer": "transportation_name",
+            "minzoom": 5,
+            "filter": [
+                "all",
+                ["any", ["has", "route_1_network"], ["has", "network"]],
+                ["any", ["has", "route_1_ref"], ["has", "ref"]]
+            ],
+            "layout": {
+                "symbol-placement": "line",
+                "symbol-spacing": 300,
+                "icon-image": [
+                    "concat",
+                    "roadshield:",
+                    ["coalesce", ["get", "route_1_network"], ["get", "network"], ""],
+                    "|",
+                    ["coalesce", ["get", "route_1_ref"], ["get", "ref"], ""],
+                    "|",
+                    ["coalesce", ["get", "route_1_name"], ["get", "name"], ""]
+                ],
+                "icon-rotation-alignment": "viewport",
+                "icon-pitch-alignment": "viewport",
+                "icon-padding": 4,
+            },
+        }),
     ];
     if has_glyphs {
         layers.push(json!({

@@ -133,7 +133,17 @@ fn ffi_engine_end_to_end_catalog_blend_style_and_sync() {
 
     let style = engine_a.build_style_json(FfiMapTheme::Dark, FfiBasemapSource::OpenFreeMap, None);
     assert!(style.contains("FuelMap Dark"));
+    assert!(style.contains("road-shields"));
     assert_eq!(engine_a.pin_sprites().len(), 6);
+    let shield = engine_a
+        .render_road_shield("roadshield:US:I|95|".to_owned(), 2.0)
+        .expect("Interstate 95 shield should render");
+    assert!(shield.width > 8 && shield.height > 8);
+    assert!(
+        engine_a
+            .render_road_shield("roadshield:UNKNOWN:FOO|1|".to_owned(), 2.0)
+            .is_none()
+    );
 
     let plan = engine_a
         .calculate_ethanol_blend(FfiBlendInput {

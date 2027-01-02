@@ -12,21 +12,23 @@ workspace = true
 
 [features]
 default = ["native"]
-native = ["dep:rusqlite", "dep:zstd"]
+native = ["dep:resvg", "dep:rusqlite", "dep:tiny-skia", "dep:zstd"]
 
 [dependencies]
 base64.workspace = true
 chacha20poly1305.workspace = true
 chrono.workspace = true
-geo.workspace = true
 geo-types.workspace = true
 loro.workspace = true
+resvg = { workspace = true, optional = true }
+roadshield.workspace = true
 rstar.workspace = true
 rusqlite = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
+tiny-skia = { workspace = true, optional = true }
 uuid.workspace = true
 zeroize.workspace = true
 zstd = { workspace = true, optional = true }
