@@ -75,20 +75,25 @@ jobs:
           mkdir -p fuelmap/android/fuelmap-kit/src/main/kotlin fuelmap/android/fuelmap-kit/src/main/jniLibs
           mkdir -p maplibre-rs-experimental/android/maplibre-kit/src/main/kotlin maplibre-rs-experimental/android/maplibre-kit/src/main/jniLibs
 
-          cargo build --manifest-path fuelmap/Cargo.toml -p fuelmap-ffi --release
-          cargo run --manifest-path fuelmap/Cargo.toml -p fuelmap-ffi --features bindgen-cli --bin uniffi-bindgen -- \
-            generate --library fuelmap/target/release/libfuelmap_ffi.so --language kotlin \
-            --out-dir fuelmap/android/fuelmap-kit/src/main/kotlin
+          (
+            cd fuelmap
+            cargo build -p fuelmap-ffi --release
+            cargo run -p fuelmap-ffi --features bindgen-cli --bin uniffi-bindgen -- \
+              generate --library target/release/libfuelmap_ffi.so --language kotlin \
+              --out-dir android/fuelmap-kit/src/main/kotlin
+            cargo ndk -t arm64-v8a --platform 26 -o android/fuelmap-kit/src/main/jniLibs \
+              build -p fuelmap-ffi --release
+          )
 
-          cargo build --manifest-path maplibre-rs-experimental/Cargo.toml -p maplibre-mobile --release
-          cargo run --manifest-path maplibre-rs-experimental/Cargo.toml -p maplibre-mobile --features bindgen-cli --bin uniffi-bindgen -- \
-            generate --library maplibre-rs-experimental/target/release/libmaplibre_mobile.so --language kotlin \
-            --out-dir maplibre-rs-experimental/android/maplibre-kit/src/main/kotlin
-
-          (cd fuelmap && cargo ndk -t arm64-v8a --platform 26 -o android/fuelmap-kit/src/main/jniLibs \
-            build -p fuelmap-ffi --release)
-          (cd maplibre-rs-experimental && cargo ndk -t arm64-v8a --platform 26 -o android/maplibre-kit/src/main/jniLibs \
-            build -p maplibre-mobile --release)
+          (
+            cd maplibre-rs-experimental
+            cargo build -p maplibre-mobile --release
+            cargo run -p maplibre-mobile --features bindgen-cli --bin uniffi-bindgen -- \
+              generate --library target/release/libmaplibre_mobile.so --language kotlin \
+              --out-dir android/maplibre-kit/src/main/kotlin
+            cargo ndk -t arm64-v8a --platform 26 -o android/maplibre-kit/src/main/jniLibs \
+              build -p maplibre-mobile --release
+          )
 
       - name: Build Debug APK
         run: |
