@@ -261,8 +261,8 @@ fn build_sources(config: &StyleConfig) -> (Map<String, Value>, Option<Value>) {
             "type": "geojson",
             "data": empty_fc,
             "cluster": true,
-            "clusterRadius": 44,
-            "clusterMaxZoom": 11,
+            "clusterRadius": 74,
+            "clusterMaxZoom": 10,
         }),
     );
     (sources, terrain)

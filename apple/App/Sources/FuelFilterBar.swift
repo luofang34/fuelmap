@@ -8,18 +8,18 @@ struct FuelFilterBar: View {
     var colorScheme: ColorScheme = .dark
     var onOpenBlendCalculator: (() -> Void)? = nil
 
-    private let fuels: [(FfiFuelType, String)] = [
-        (.e85, "E85"),
-        (.e15, "E15"),
-        (.e50, "E50+"),
-        (.biodiesel, "BD"),
-        (.renewableDiesel, "RD"),
+    private let fuels: [(FfiFuelType, String, Color)] = [
+        (.e85, "E85", Color(red: 0.961, green: 0.620, blue: 0.043)),
+        (.e15, "E15", Color(red: 0.231, green: 0.510, blue: 0.965)),
+        (.e50, "E50+", Color(red: 0.918, green: 0.345, blue: 0.047)),
+        (.biodiesel, "BD", Color(red: 0.086, green: 0.639, blue: 0.290)),
+        (.renewableDiesel, "RD", Color(red: 0.051, green: 0.580, blue: 0.533)),
     ]
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
-                ForEach(fuels, id: \.0) { fuel, label in
+                ForEach(fuels, id: \.0) { fuel, label, dotColor in
                     let isOn = selectedFuels.contains(fuel)
                     Button {
                         withAnimation(.spring(response: 0.25, dampingFraction: 0.86)) {
@@ -30,16 +30,21 @@ struct FuelFilterBar: View {
                             }
                         }
                     } label: {
-                        Text(label)
-                            .font(.caption.weight(.bold))
-                            .padding(.horizontal, 11)
-                            .padding(.vertical, 7)
-                            .background(
-                                isOn ? Color.accentColor.opacity(0.92) : Color.clear,
-                                in: Capsule()
-                            )
-                            .foregroundStyle(isOn ? Color.white : Color.primary)
-                            .fuelGlassCapsule(colorScheme: colorScheme)
+                        HStack(spacing: 5) {
+                            Circle()
+                                .fill(dotColor.opacity(isOn ? 1.0 : 0.35))
+                                .frame(width: 6.5, height: 6.5)
+                            Text(label)
+                                .font(.caption.weight(isOn ? .semibold : .medium))
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .background(
+                            isOn ? dotColor.opacity(0.16) : Color.clear,
+                            in: Capsule()
+                        )
+                        .foregroundStyle(isOn ? Color.primary : Color.secondary)
+                        .fuelGlassCapsule(colorScheme: colorScheme)
                     }
                     .buttonStyle(.plain)
                 }
@@ -52,7 +57,7 @@ struct FuelFilterBar: View {
                         onOpenBlendCalculator()
                     } label: {
                         Label("Mix", systemImage: "slider.horizontal.3")
-                            .font(.caption.weight(.semibold))
+                            .font(.caption.weight(.medium))
                             .padding(.horizontal, 10)
                             .padding(.vertical, 7)
                             .foregroundStyle(.primary)
@@ -73,14 +78,14 @@ struct FuelFilterBar: View {
             }
         } label: {
             Text(title)
-                .font(.caption.weight(.semibold))
+                .font(.caption.weight(isOn.wrappedValue ? .semibold : .medium))
                 .padding(.horizontal, 10)
                 .padding(.vertical, 7)
                 .background(
-                    isOn.wrappedValue ? Color.accentColor.opacity(0.24) : Color.clear,
+                    isOn.wrappedValue ? Color.accentColor.opacity(0.16) : Color.clear,
                     in: Capsule()
                 )
-                .foregroundStyle(isOn.wrappedValue ? Color.accentColor : Color.primary)
+                .foregroundStyle(isOn.wrappedValue ? Color.primary : Color.secondary)
                 .fuelGlassCapsule(colorScheme: colorScheme)
         }
         .buttonStyle(.plain)
