@@ -114,6 +114,8 @@ struct FuelMapControlsCluster: View {
                             Text(levelTransitionState == .flippingTo3D ? "3D" : "2D")
                                 .font(.system(size: 15, weight: .semibold, design: .rounded))
                                 .foregroundStyle(.primary)
+                                .lineLimit(1)
+                                .fixedSize()
                                 .contentTransition(.numericText())
                                 .rotation3DEffect(
                                     .degrees(levelTransitionState == .flippingTo3D ? 360 : 0),
@@ -221,7 +223,7 @@ struct FuelMapControlsCluster: View {
                     onProjectionChanged(next)
                 }
             )) {
-                Text("Globe").tag(FfiMapProjection.globe)
+                Text("Globe").tag(FfiMapProjection.verticalPerspective)
                 Text("Flat 2D").tag(FfiMapProjection.mercator)
             }
             .pickerStyle(.segmented)
@@ -353,6 +355,8 @@ private struct CompassRose: View {
             Text(label)
                 .font(.system(size: isSingleChar ? 19.0 : 13.5, weight: isSingleChar ? .regular : .medium))
                 .foregroundStyle(.primary)
+                .lineLimit(1)
+                .fixedSize()
         }
         .frame(width: diameter, height: diameter)
         .transaction { $0.animation = nil }

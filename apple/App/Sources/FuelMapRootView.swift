@@ -11,7 +11,7 @@ struct FuelMapRootView: View {
     @State private var selectedFuels: Set<FfiFuelType> = [.e85, .e15, .e50, .biodiesel, .renewableDiesel]
     @State private var publicOnly = true
     @State private var open24hOnly = false
-    @State private var projection: FfiMapProjection = .globe
+    @State private var projection: FfiMapProjection = .verticalPerspective
     @State private var offlineMode = false
     @State private var enable3DTerrain = false
     @State private var followMode: FfiCameraFollowMode = .free
@@ -73,14 +73,11 @@ struct FuelMapRootView: View {
                     )
                 }
 
-                // Safe-area-respecting top chrome row + trailing unified Liquid Glass controls directly below.
-                VStack(spacing: 10) {
-                    topChromeRow(isCompact: isCompact)
-                        .padding(.horizontal, inset)
-                        .padding(.top, 6)
-
-                    HStack(alignment: .top) {
-                        Spacer()
+                // Top safe-area row: Search + Filter chips + trailing unified Liquid Glass controls at the same edge.
+                VStack {
+                    HStack(alignment: .top, spacing: 8) {
+                        topChromeRow(isCompact: isCompact)
+                        Spacer(minLength: 0)
                         FuelMapControlsCluster(
                             liveOrientation: liveOrientation,
                             gestureBridge: gestureBridge,
@@ -99,9 +96,9 @@ struct FuelMapRootView: View {
                             onOpenOfflinePacks: { showOfflinePacks = true },
                             onOpenBlendCalculator: { showBlendCalculator = true }
                         )
-                        .padding(.trailing, inset)
                     }
-
+                    .padding(.horizontal, inset)
+                    .padding(.top, 6)
                     Spacer()
                 }
             }
@@ -159,25 +156,10 @@ struct FuelMapRootView: View {
                     selectedFuels: $selectedFuels,
                     publicOnly: $publicOnly,
                     open24hOnly: $open24hOnly,
-                    colorScheme: colorScheme
+                    colorScheme: colorScheme,
+                    onOpenBlendCalculator: { showBlendCalculator = true }
                 )
                 .frame(height: isCompact ? FuelLayoutMetrics.compactButtonSize : 46)
-
-                Button {
-                    showBlendCalculator = true
-                } label: {
-                    Image(systemName: "slider.horizontal.3")
-                        .font(.system(size: isCompact ? 16 : 17, weight: .semibold))
-                        .foregroundStyle(.primary)
-                        .frame(
-                            width: isCompact ? FuelLayoutMetrics.compactButtonSize : 46,
-                            height: isCompact ? FuelLayoutMetrics.compactButtonSize : 46
-                        )
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .fuelAppleMapGlassCircle(id: "fuelmap.blend", in: topChromeNamespace, colorScheme: colorScheme)
-                .accessibilityLabel("Ethanol blend calculator")
             }
         }
     }
@@ -197,7 +179,7 @@ struct FuelMapRootView: View {
 
     private func switchProjection(to next: FfiMapProjection) {
         guard let mapController else { return }
-        let target: MapLibreKit.MapProjection = (next == .globe) ? .globe : .mercator
+        let target: MapLibreKit.MapProjection = (next == .mercator) ? .mercator : .verticalPerspective
         try? mapController.setProjection(projection: target)
         if let cam = try? mapController.camera() {
             liveOrientation.update(from: cam)
@@ -256,6 +238,7 @@ struct FuelMapRootView: View {
         if let geojson = try? engine.userLocationGeojson(fix: fix) {
             try? mapController.setGeojsonSourceAsync(sourceId: "user_location", geojsonJson: geojson)
         }
+        guard followMode != .free else { return }
         let currentCam = try? mapController.camera()
         if let target = engine.computeDrivingCamera(
             fix: fix,
@@ -264,14 +247,16 @@ struct FuelMapRootView: View {
             fallbackZoom: currentCam?.zoom ?? 14.0,
             fallbackBearingDeg: currentCam?.bearingDeg ?? 0.0
         ) {
+            let bearing = (followMode == .followNorthUp) ? 0.0 : target.bearingDeg
+            let pitch = (followMode == .followNorthUp) ? 0.0 : target.pitchDeg
             mapPadding = EdgePadding(top: 0, right: 0, bottom: target.paddingBottom, left: 0)
             try? mapController.flyTo(
                 camera: CameraPose(
                     latitude: target.latitude,
                     longitude: target.longitude,
                     zoom: target.zoom,
-                    bearingDeg: target.bearingDeg,
-                    pitchDeg: target.pitchDeg
+                    bearingDeg: bearing,
+                    pitchDeg: pitch
                 ),
                 durationMs: 350
             )

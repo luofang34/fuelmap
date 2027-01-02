@@ -6,6 +6,7 @@ struct FuelFilterBar: View {
     @Binding var publicOnly: Bool
     @Binding var open24hOnly: Bool
     var colorScheme: ColorScheme = .dark
+    var onOpenBlendCalculator: (() -> Void)? = nil
 
     private let fuels: [(FfiFuelType, String)] = [
         (.e85, "E85"),
@@ -45,6 +46,21 @@ struct FuelFilterBar: View {
 
                 filterToggleChip(title: "Public", isOn: $publicOnly)
                 filterToggleChip(title: "24h", isOn: $open24hOnly)
+
+                if let onOpenBlendCalculator {
+                    Button {
+                        onOpenBlendCalculator()
+                    } label: {
+                        Label("Mix", systemImage: "slider.horizontal.3")
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 7)
+                            .foregroundStyle(.primary)
+                            .fuelGlassCapsule(colorScheme: colorScheme)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Ethanol blend calculator")
+                }
             }
             .padding(.vertical, 2)
         }
