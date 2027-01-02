@@ -16,9 +16,12 @@ on:
       - "crates/fuelmap-core/**"
       - "crates/fuelmap-ffi/**"
 
+permissions:
+  contents: write
+
 jobs:
   build-android:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout fuelmap
         uses: actions/checkout@v4
@@ -37,18 +40,37 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Setup Android SDK & NDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install NDK 27 & Rust toolchain
+      - name: Install Rust system deps
         run: |
-          sdkmanager "ndk;27.3.13750724"
-          rustup target add aarch64-linux-android
+          sudo apt-get update -y -qq
+          sudo apt-get install -y -qq libsqlite3-dev libssl-dev pkg-config
+
+      - name: Setup Android SDK & NDK
+        id: android_env
+        run: |
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER=$(ls -d "$SDK"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -n 1)
+          echo "Using sdkmanager: $SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
+          NDK_PATH="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
+          if [ -z "$NDK_PATH" ] || [ ! -d "$NDK_PATH" ]; then
+            "$SDKMANAGER" "ndk;27.3.13750724"
+            NDK_PATH="$SDK/ndk/27.3.13750724"
+          fi
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$NDK_PATH" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$NDK_PATH" >> "$GITHUB_ENV"
+          echo "ndk_path=$NDK_PATH" >> "$GITHUB_OUTPUT"
+
+      - name: Install Rust targets & cargo-ndk
+        run: |
+          (cd fuelmap && rustup target add aarch64-linux-android)
+          (cd maplibre-rs-experimental && rustup target add aarch64-linux-android)
           cargo install cargo-ndk --locked
 
       - name: Generate Kotlin UniFFI bindings & build arm64-v8a .so libs
-        env:
-          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.3.13750724
         run: |
           mkdir -p fuelmap/android/fuelmap-kit/src/main/kotlin fuelmap/android/fuelmap-kit/src/main/jniLibs
           mkdir -p maplibre-rs-experimental/android/maplibre-kit/src/main/kotlin maplibre-rs-experimental/android/maplibre-kit/src/main/jniLibs
@@ -63,19 +85,36 @@ jobs:
             generate --library maplibre-rs-experimental/target/release/libmaplibre_mobile.so --language kotlin \
             --out-dir maplibre-rs-experimental/android/maplibre-kit/src/main/kotlin
 
-          cargo ndk -t arm64-v8a -o fuelmap/android/fuelmap-kit/src/main/jniLibs \
-            build --manifest-path fuelmap/Cargo.toml -p fuelmap-ffi --release
-          cargo ndk -t arm64-v8a -o maplibre-rs-experimental/android/maplibre-kit/src/main/jniLibs \
-            build --manifest-path maplibre-rs-experimental/Cargo.toml -p maplibre-mobile --release
+          (cd fuelmap && cargo ndk -t arm64-v8a --platform 26 -o android/fuelmap-kit/src/main/jniLibs \
+            build -p fuelmap-ffi --release)
+          (cd maplibre-rs-experimental && cargo ndk -t arm64-v8a --platform 26 -o android/maplibre-kit/src/main/jniLibs \
+            build -p maplibre-mobile --release)
 
       - name: Build Debug APK
         run: |
           cd fuelmap/android
           chmod +x gradlew
           ./gradlew :app:assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/FuelMap-debug.apk"
 
-      - name: Upload FuelMap Debug APK
+      - name: Upload FuelMap Debug APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: fuelmap-android-debug-apk
-          path: fuelmap/android/app/build/outputs/apk/debug/app-debug.apk
+          path: FuelMap-debug.apk
+
+      - name: Publish GitHub Pre-Release APK Link
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd fuelmap
+          if gh release view android-latest >/dev/null 2>&1; then
+            gh release upload android-latest "$GITHUB_WORKSPACE/FuelMap-debug.apk" --clobber
+            gh release edit android-latest --notes "Latest Android arm64-v8a debug APK built from \`${GITHUB_SHA}\`."
+          else
+            gh release create android-latest "$GITHUB_WORKSPACE/FuelMap-debug.apk" \
+              --prerelease \
+              --title "FuelMap Android Latest (arm64-v8a)" \
+              --notes "Latest Android arm64-v8a debug APK built from \`${GITHUB_SHA}\`."
+          fi
