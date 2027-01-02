@@ -15,6 +15,7 @@ pub mod nav;
 pub mod offline;
 pub mod shields;
 pub mod style;
+pub mod ui_shared;
 pub mod user_store;
 
 pub use blend::{BlendInput, BlendPlan, calculate_blend};
@@ -55,6 +56,12 @@ pub use style::{
     BasemapSource, DEFAULT_GLYPHS_URL, DEFAULT_MAPTERHORN_URL, DEFAULT_OPENFREEMAP_URL,
     DemEncoding, MapProjection, MapTheme, PinSprite, StyleConfig, TopoSource, build_map_style_json,
     build_style_json, generate_fuel_pin_sprites, normalize_glyphs_url, normalize_pmtiles_uri,
+};
+pub use ui_shared::{
+    DEFAULT_OFFLINE_PACKS_BASE_URL, DEFAULT_SNAPSHOT_BASE_URL, DEFAULT_STATION_QUERY_LIMIT,
+    FuelDescriptor, MapTapTarget, default_north_america_bounds, format_station_address,
+    format_station_fuels_badge, format_station_subtitle, fuel_color_hex, mvp_fuel_descriptors,
+    next_follow_mode, parse_feature_tap_json, parse_manifest_data_url, parse_offline_pack_catalog,
 };
 #[cfg(feature = "native")]
 pub use user_store::UserStore;

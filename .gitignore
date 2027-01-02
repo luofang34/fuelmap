@@ -44,6 +44,8 @@ apple/App/Sources/Info.plist
 .gradle/
 android/build/
 android/*/build/
+android/fuelmap-kit/src/main/kotlin/uniffi/
+android/fuelmap-kit/src/main/jniLibs/
 *.apk
 *.aab
 *.jks

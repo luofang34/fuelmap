@@ -27,7 +27,7 @@ struct FuelMapSearchBar: View {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(.primary)
-                        .frame(width: FuelLayoutMetrics.compactButtonSize, height: FuelLayoutMetrics.compactButtonSize)
+                        .frame(width: FuelLayoutMetrics.topControlHeight, height: FuelLayoutMetrics.topControlHeight)
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
@@ -104,7 +104,7 @@ struct FuelMapSearchBar: View {
             }
         }
         .padding(.horizontal, 14)
-        .frame(height: isCompact ? FuelLayoutMetrics.compactButtonSize : 46)
+        .frame(height: FuelLayoutMetrics.topControlHeight)
         .fuelGlassCapsule(colorScheme: colorScheme)
     }
 
@@ -160,7 +160,7 @@ struct FuelMapSearchBar: View {
             }
         }
         .frame(maxHeight: 280)
-        .fuelGlassRounded(cornerRadius: 18, colorScheme: colorScheme)
+        .fuelGlassRounded(cornerRadius: 22, colorScheme: colorScheme)
     }
 
     private func runSearch() {
@@ -181,20 +181,10 @@ struct FuelMapSearchBar: View {
     }
 
     private func subtitle(for station: FfiStation) -> String {
-        [station.city, station.state, station.zip]
-            .compactMap { $0 }
-            .joined(separator: ", ")
+        engine?.formatStationSubtitle(stationId: station.id) ?? ""
     }
 
     private func fuelBadge(for station: FfiStation) -> String {
-        guard let first = station.fuels.first else { return "ALT" }
-        return switch first.fuel {
-        case .e85: "E85"
-        case .e15: "E15"
-        case .e50: "E50"
-        case .biodiesel: "BD"
-        case .renewableDiesel: "RD"
-        default: "ALT"
-        }
+        engine?.formatStationFuelsBadge(stationId: station.id) ?? ""
     }
 }

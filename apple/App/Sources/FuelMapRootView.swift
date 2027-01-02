@@ -7,7 +7,8 @@ struct FuelMapRootView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
-    @State private var selectedFuels: Set<FfiFuelType> = [.e85, .e15, .e50, .biodiesel, .renewableDiesel]
+    @State private var fuelDescriptors: [FfiFuelDescriptor] = []
+    @State private var selectedFuels: Set<FfiFuelType> = []
     @State private var publicOnly = true
     @State private var open24hOnly = false
     @State private var projection: FfiMapProjection = .verticalPerspective
@@ -28,16 +29,19 @@ struct FuelMapRootView: View {
     @StateObject private var locationTracker = DeviceLocationTracker()
     @Namespace private var topChromeNamespace
 
-    private let syncClient = SnapshotSyncClient()
+    @State private var snapshotClient: SnapshotSyncClient?
 
     var body: some View {
         GeometryReader { geo in
             let isCompact = FuelLayoutMetrics.isCompact(width: geo.size.width)
             let inset = FuelLayoutMetrics.edgeInset(width: geo.size.width)
             let circleSize = FuelLayoutMetrics.mapCircleSize(width: geo.size.width)
-            let topRowHeight: CGFloat = isCompact ? FuelLayoutMetrics.compactButtonSize : 46
             let trailingSafe = geo.safeAreaInsets.trailing
             let hasTrailingStatusPill = trailingSafe >= 36
+            let topInsets = FuelLayoutMetrics.topBarInset(
+                isCompact: isCompact,
+                hasTrailingStatusPill: hasTrailingStatusPill
+            )
 
             ZStack {
                 if let mapController {
@@ -71,12 +75,11 @@ struct FuelMapRootView: View {
                     )
                 }
 
-                // Overlay 1: Top chrome bar (Search + Filter chips) spans the safe top width.
+                // Overlay 1: Concentric top chrome bar (Search + Filter chips) aligned on a 44 pt midline.
                 VStack {
                     topChromeRow(isCompact: isCompact)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, inset)
-                        .padding(.top, 6)
+                        .padding(topInsets)
                     Spacer()
                 }
 
@@ -85,6 +88,7 @@ struct FuelMapRootView: View {
                 if hasTrailingStatusPill {
                     let pillTrailingPad = max((trailingSafe - circleSize) * 0.5, 6)
                     FuelMapControlsCluster(
+                        mapController: mapController,
                         liveOrientation: liveOrientation,
                         gestureBridge: gestureBridge,
                         circleSize: circleSize,
@@ -108,6 +112,7 @@ struct FuelMapRootView: View {
                     .ignoresSafeArea(.container, edges: [.top, .trailing])
                 } else {
                     FuelMapControlsCluster(
+                        mapController: mapController,
                         liveOrientation: liveOrientation,
                         gestureBridge: gestureBridge,
                         circleSize: circleSize,
@@ -126,7 +131,7 @@ struct FuelMapRootView: View {
                         onOpenBlendCalculator: { showBlendCalculator = true }
                     )
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                    .padding(.top, 6 + topRowHeight + 10)
+                    .padding(.top, topInsets.top + FuelLayoutMetrics.topControlHeight + 12)
                     .padding(.trailing, inset)
                 }
             }
@@ -168,7 +173,7 @@ struct FuelMapRootView: View {
 
     @ViewBuilder
     private func topChromeRow(isCompact: Bool) -> some View {
-        HStack(alignment: .top, spacing: 8) {
+        HStack(alignment: .top, spacing: 10) {
             FuelMapSearchBar(
                 engine: engine,
                 selectedFuels: selectedFuels,
@@ -181,13 +186,13 @@ struct FuelMapRootView: View {
 
             if !(isCompact && isSearchExpanded) {
                 FuelFilterBar(
+                    descriptors: fuelDescriptors,
                     selectedFuels: $selectedFuels,
                     publicOnly: $publicOnly,
                     open24hOnly: $open24hOnly,
                     colorScheme: colorScheme,
                     onOpenBlendCalculator: { showBlendCalculator = true }
                 )
-                .frame(height: isCompact ? FuelLayoutMetrics.compactButtonSize : 46)
             }
         }
     }
@@ -215,22 +220,15 @@ struct FuelMapRootView: View {
     }
 
     private func cycleFollowMode(viewportHeight: Double) {
-        switch followMode {
-        case .free:
-            followMode = .followNorthUp
-            isNorthLocked = true
-            gestureBridge.northLocked = true
-            locationTracker.start()
-        case .followNorthUp:
-            followMode = .drivingCourseUp
-            isNorthLocked = false
-            gestureBridge.northLocked = false
-            locationTracker.start()
-        case .drivingCourseUp:
-            followMode = .free
-            isNorthLocked = true
-            gestureBridge.northLocked = true
+        let next = engine?.nextFollowMode(current: followMode) ?? .free
+        followMode = next
+        let lock = (next != .drivingCourseUp)
+        isNorthLocked = lock
+        gestureBridge.northLocked = lock
+        if next == .free {
             mapPadding = EdgePadding(top: 0, right: 0, bottom: 0, left: 0)
+        } else {
+            locationTracker.start()
         }
         applyLocationUpdate(locationTracker.latestFix, viewportHeight: viewportHeight)
     }
@@ -304,6 +302,11 @@ struct FuelMapRootView: View {
             return
         }
         engine = createdEngine
+        let descriptors = createdEngine.fuelDescriptors()
+        fuelDescriptors = descriptors
+        selectedFuels = Set(descriptors.filter(\.defaultEnabled).map(\.fuel))
+        let syncClient = URL(string: createdEngine.defaultSnapshotBaseUrl()).map { SnapshotSyncClient(baseURL: $0) }
+        snapshotClient = syncClient
 
         let theme: FfiMapTheme = (colorScheme == .dark) ? .dark : .light
         let styleJSON = resolveStyleJSON(engine: createdEngine, theme: theme)
@@ -323,7 +326,7 @@ struct FuelMapRootView: View {
         mapController = controller
         refreshMarkers()
 
-        if !offlineMode {
+        if !offlineMode, let syncClient {
             _ = try? await syncClient.refreshIfNeeded(engine: createdEngine, targetSQLiteURL: catalogURL)
             refreshMarkers()
         }
@@ -359,45 +362,33 @@ struct FuelMapRootView: View {
             blenderPumpOnly: false,
             searchQuery: nil
         )
-        let bounds = FfiGeoBounds(south: 18.0, west: -172.0, north: 72.0, east: -50.0)
-        if let geojson = try? engine.queryBboxGeojson(bounds: bounds, filter: filter, limit: 10000) {
+        if let geojson = try? engine.queryDefaultStationsGeojson(filter: filter) {
             try? mapController.setGeojsonSourceAsync(sourceId: "fuel_stations", geojsonJson: geojson)
         }
     }
 
     private func handleFeatureTap(_ hitJSON: String) {
-        guard let engine,
-              let mapController,
-              let data = hitJSON.data(using: .utf8),
-              let features = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]],
-              let first = features.first,
-              let props = first["properties"] as? [String: Any]
-        else {
-            return
-        }
+        guard let engine, let mapController else { return }
         dismissTransientPanels()
-        if props["point_count"] != nil,
-           let geom = first["geometry"] as? [String: Any],
-           let coords = geom["coordinates"] as? [Double],
-           coords.count >= 2,
-           let cam = try? mapController.camera()
-        {
+        let cam = try? mapController.camera()
+        switch engine.resolveFeatureTap(hitJson: hitJSON, currentZoom: cam?.zoom ?? 4.0) {
+        case let .cluster(latitude, longitude, targetZoom):
             try? mapController.flyTo(
                 camera: CameraPose(
-                    latitude: coords[1],
-                    longitude: coords[0],
-                    zoom: min(cam.zoom + 2.0, 14.0),
-                    bearingDeg: cam.bearingDeg,
-                    pitchDeg: cam.pitchDeg
+                    latitude: latitude,
+                    longitude: longitude,
+                    zoom: targetZoom,
+                    bearingDeg: cam?.bearingDeg ?? 0.0,
+                    pitchDeg: cam?.pitchDeg ?? 0.0
                 ),
                 durationMs: 320
             )
-            return
-        }
-        if let id = props["id"] as? String,
-           let station = try? engine.getStation(id: id)
-        {
-            selectedStation = station
+        case let .station(stationId):
+            if let station = try? engine.getStation(id: stationId) {
+                selectedStation = station
+            }
+        case .empty:
+            break
         }
     }
 }

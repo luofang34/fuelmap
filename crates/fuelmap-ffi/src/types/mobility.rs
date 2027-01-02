@@ -205,6 +205,18 @@ impl From<OfflinePackKind> for FfiOfflinePackKind {
     }
 }
 
+impl From<FfiOfflinePackKind> for OfflinePackKind {
+    fn from(value: FfiOfflinePackKind) -> Self {
+        match value {
+            FfiOfflinePackKind::WorldBasemap => Self::WorldBasemap,
+            FfiOfflinePackKind::RegionalTopoDem => Self::RegionalTopoDem,
+            FfiOfflinePackKind::RegionalVector => Self::RegionalVector,
+            FfiOfflinePackKind::Glyphs => Self::Glyphs,
+            FfiOfflinePackKind::RoutingGraph => Self::RoutingGraph,
+        }
+    }
+}
+
 /// Installed offline pack metadata persisted in device-local `user.sqlite`.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct FfiInstalledOfflinePack {
@@ -376,6 +388,16 @@ impl From<FfiCameraFollowMode> for CameraFollowMode {
             FfiCameraFollowMode::Free => Self::Free,
             FfiCameraFollowMode::FollowNorthUp => Self::FollowNorthUp,
             FfiCameraFollowMode::DrivingCourseUp => Self::DrivingCourseUp,
+        }
+    }
+}
+
+impl From<CameraFollowMode> for FfiCameraFollowMode {
+    fn from(m: CameraFollowMode) -> Self {
+        match m {
+            CameraFollowMode::Free => Self::Free,
+            CameraFollowMode::FollowNorthUp => Self::FollowNorthUp,
+            CameraFollowMode::DrivingCourseUp => Self::DrivingCourseUp,
         }
     }
 }

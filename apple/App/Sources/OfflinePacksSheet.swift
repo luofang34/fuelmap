@@ -8,11 +8,14 @@ struct OfflinePacksSheet: View {
     let onPacksChanged: () -> Void
 
     @State private var installedPacks: [FfiInstalledOfflinePack] = []
-    @State private var availablePacks: [RemoteOfflinePackDescriptor] = []
+    @State private var availablePacks: [FfiOfflinePackDescriptor] = []
     @State private var busyPackID: String?
     @State private var errorMessage: String?
 
-    private let syncClient = OfflinePackSyncClient()
+    private var syncClient: OfflinePackSyncClient? {
+        guard let url = URL(string: engine.defaultOfflinePacksBaseUrl()) else { return nil }
+        return OfflinePackSyncClient(baseURL: url)
+    }
 
     var body: some View {
         NavigationStack {
@@ -59,11 +62,11 @@ struct OfflinePacksSheet: View {
                         Text("No prebuilt offline packs published yet.")
                             .foregroundStyle(.secondary)
                     } else {
-                        ForEach(availablePacks) { desc in
+                        ForEach(availablePacks, id: \.id) { desc in
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(desc.name).font(.subheadline.bold())
-                                    Text("z\(desc.min_zoom)–z\(desc.max_zoom) · \(formatBytes(desc.byte_size))")
+                                    Text("z\(desc.minZoom)–z\(desc.maxZoom) · \(formatBytes(desc.byteSize))")
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }
@@ -98,15 +101,17 @@ struct OfflinePacksSheet: View {
     }
 
     private func loadCatalog() async {
+        guard let syncClient else { return }
         do {
-            availablePacks = try await syncClient.fetchCatalog()
+            availablePacks = try await syncClient.fetchCatalog(engine: engine)
             errorMessage = nil
         } catch {
             errorMessage = "Could not refresh offline catalog while offline."
         }
     }
 
-    private func downloadPack(_ descriptor: RemoteOfflinePackDescriptor) async {
+    private func downloadPack(_ descriptor: FfiOfflinePackDescriptor) async {
+        guard let syncClient else { return }
         busyPackID = descriptor.id
         defer { busyPackID = nil }
         let packsDir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]

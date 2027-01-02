@@ -111,9 +111,7 @@ struct StationDetailSheet: View {
     }
 
     private var formattedAddress: String {
-        [station.streetAddress, station.city, station.state, station.zip]
-            .compactMap { $0 }
-            .joined(separator: ", ")
+        engine.formatStationAddress(stationId: station.id)
     }
 
     private func launchNav(_ app: FfiNavApp) {

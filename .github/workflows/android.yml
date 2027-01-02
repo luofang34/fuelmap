@@ -1,0 +1,81 @@
+name: Android Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "android/**"
+      - "crates/fuelmap-core/**"
+      - "crates/fuelmap-ffi/**"
+      - "scripts/build-android.sh"
+      - ".github/workflows/android.yml"
+  pull_request:
+    paths:
+      - "android/**"
+      - "crates/fuelmap-core/**"
+      - "crates/fuelmap-ffi/**"
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout fuelmap
+        uses: actions/checkout@v4
+        with:
+          path: fuelmap
+
+      - name: Checkout maplibre-rs-experimental
+        uses: actions/checkout@v4
+        with:
+          repository: luofang34/maplibre-rs-experimental
+          path: maplibre-rs-experimental
+
+      - name: Install Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Android SDK & NDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install NDK 27 & Rust toolchain
+        run: |
+          sdkmanager "ndk;27.3.13750724"
+          rustup target add aarch64-linux-android
+          cargo install cargo-ndk --locked
+
+      - name: Generate Kotlin UniFFI bindings & build arm64-v8a .so libs
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.3.13750724
+        run: |
+          mkdir -p fuelmap/android/fuelmap-kit/src/main/kotlin fuelmap/android/fuelmap-kit/src/main/jniLibs
+          mkdir -p maplibre-rs-experimental/android/maplibre-kit/src/main/kotlin maplibre-rs-experimental/android/maplibre-kit/src/main/jniLibs
+
+          cargo build --manifest-path fuelmap/Cargo.toml -p fuelmap-ffi --release
+          cargo run --manifest-path fuelmap/Cargo.toml -p fuelmap-ffi --features bindgen-cli --bin uniffi-bindgen -- \
+            generate --library fuelmap/target/release/libfuelmap_ffi.so --language kotlin \
+            --out-dir fuelmap/android/fuelmap-kit/src/main/kotlin
+
+          cargo build --manifest-path maplibre-rs-experimental/Cargo.toml -p maplibre-mobile --release
+          cargo run --manifest-path maplibre-rs-experimental/Cargo.toml -p maplibre-mobile --features bindgen-cli --bin uniffi-bindgen -- \
+            generate --library maplibre-rs-experimental/target/release/libmaplibre_mobile.so --language kotlin \
+            --out-dir maplibre-rs-experimental/android/maplibre-kit/src/main/kotlin
+
+          cargo ndk -t arm64-v8a -o fuelmap/android/fuelmap-kit/src/main/jniLibs \
+            build --manifest-path fuelmap/Cargo.toml -p fuelmap-ffi --release
+          cargo ndk -t arm64-v8a -o maplibre-rs-experimental/android/maplibre-kit/src/main/jniLibs \
+            build --manifest-path maplibre-rs-experimental/Cargo.toml -p maplibre-mobile --release
+
+      - name: Build Debug APK
+        run: |
+          cd fuelmap/android
+          chmod +x gradlew
+          ./gradlew :app:assembleDebug --no-daemon
+
+      - name: Upload FuelMap Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuelmap-android-debug-apk
+          path: fuelmap/android/app/build/outputs/apk/debug/app-debug.apk

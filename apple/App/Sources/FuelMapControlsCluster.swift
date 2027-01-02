@@ -15,13 +15,14 @@ final class LiveMapOrientation {
     var is3DPerspective: Bool { pitchDeg >= 12.0 }
 
     var isRotated: Bool {
-        abs(CompassHeading.shortestSignedAngleToNorth(bearingDeg)) > 0.5
+        abs(((bearingDeg + 180.0).truncatingRemainder(dividingBy: 360.0)) - 180.0) > 0.5
     }
 
     func update(from pose: CameraPose) {
-        let normBearing = CompassHeading.normalize(pose.bearingDeg)
-        if abs(bearingDeg - normBearing) > 1e-3 {
-            bearingDeg = normBearing
+        let normBearing = pose.bearingDeg.truncatingRemainder(dividingBy: 360.0)
+        let positive = normBearing < 0 ? normBearing + 360.0 : normBearing
+        if abs(bearingDeg - positive) > 1e-3 {
+            bearingDeg = positive
         }
         if abs(pitchDeg - pose.pitchDeg) > 1e-3 {
             pitchDeg = pose.pitchDeg
@@ -32,38 +33,11 @@ final class LiveMapOrientation {
     }
 }
 
-/// Cardinal direction helpers matching FlightDeck EFB's `CompassRose`.
-enum CompassHeading {
-    private static let cardinals = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
-    private static let spoken = ["north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"]
-
-    static func normalize(_ raw: Double) -> Double {
-        var v = raw.truncatingRemainder(dividingBy: 360.0)
-        if v < 0.0 { v += 360.0 }
-        return v
-    }
-
-    static func shortestSignedAngleToNorth(_ bearingDeg: Double) -> Double {
-        let diff = (-bearingDeg).truncatingRemainder(dividingBy: 360.0)
-        return (diff + 540.0).truncatingRemainder(dividingBy: 360.0) - 180.0
-    }
-
-    static func cardinal(_ bearingDeg: Double) -> String {
-        let idx = Int(((normalize(bearingDeg) + 22.5) / 45.0).rounded(.down)) % 8
-        return cardinals[idx]
-    }
-
-    static func spokenHeading(_ bearingDeg: Double) -> String {
-        let deg = Int(normalize(bearingDeg).rounded()) % 360
-        let idx = Int(((normalize(bearingDeg) + 22.5) / 45.0).rounded(.down)) % 8
-        return "\(deg) degrees \(spoken[idx])"
-    }
-}
-
 /// Apple Maps-style Liquid Glass floating control cluster matching the unified vertical capsule:
 /// a single tall pill housing Map/Layers (`map.fill`) on top and Location/Follow below, with the
 /// dynamic `2D` level circle and separate rotating `CompassRose` circle floating cleanly beneath it.
 struct FuelMapControlsCluster: View {
+    let mapController: MapController?
     let liveOrientation: LiveMapOrientation
     let gestureBridge: MapLibreGestureBridge
     let circleSize: CGFloat
@@ -132,11 +106,13 @@ struct FuelMapControlsCluster: View {
                     }
 
                     if showCompass {
+                        let headingInfo = mapController?.compassHeading(bearingDeg: liveOrientation.bearingDeg)
                         Button {
                             triggerResetToNorth()
                         } label: {
                             CompassRose(
-                                headingDegrees: liveOrientation.bearingDeg,
+                                headingDegrees: headingInfo?.normalizedDeg ?? liveOrientation.bearingDeg,
+                                cardinalLabel: headingInfo?.cardinal ?? "N",
                                 diameter: circleSize
                             )
                             .frame(width: circleSize, height: circleSize)
@@ -145,7 +121,7 @@ struct FuelMapControlsCluster: View {
                         .buttonStyle(.plain)
                         .fuelAppleMapGlassCircle(id: "fuelmap.compass", in: controlsNamespace, colorScheme: colorScheme)
                         .transition(.offset(y: -48).combined(with: .scale(scale: 0.72)).combined(with: .opacity))
-                        .accessibilityLabel("Facing \(CompassHeading.spokenHeading(liveOrientation.bearingDeg)), turn back to north")
+                        .accessibilityLabel("Facing \(headingInfo?.spoken ?? "north"), turn back to north")
                     }
                 }
             }
@@ -327,11 +303,11 @@ struct FuelMapControlsCluster: View {
 /// Apple Maps-inspired subtle rotating compass rose with red north needle and upright cardinal label.
 private struct CompassRose: View {
     let headingDegrees: Double
+    let cardinalLabel: String
     var diameter: CGFloat = 48
 
     var body: some View {
-        let label = CompassHeading.cardinal(headingDegrees)
-        let isSingleChar = label.count <= 1
+        let isSingleChar = cardinalLabel.count <= 1
         return ZStack {
             ZStack {
                 ForEach(1..<16, id: \.self) { tick in
@@ -352,7 +328,7 @@ private struct CompassRose: View {
             }
             .rotationEffect(.degrees(-headingDegrees))
 
-            Text(label)
+            Text(cardinalLabel)
                 .font(.system(size: isSingleChar ? 19.0 : 13.5, weight: isSingleChar ? .regular : .medium))
                 .foregroundStyle(.primary)
                 .lineLimit(1)

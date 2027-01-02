@@ -4,6 +4,8 @@
 use serde_json::{Value, json};
 
 use super::MapTheme;
+use crate::model::FuelType;
+use crate::ui_shared::fuel_color_hex;
 
 struct Palette {
     bg: &'static str,
@@ -250,11 +252,11 @@ pub(super) fn fuel_station_layers(theme: MapTheme, has_glyphs: bool) -> Vec<Valu
                 "circle-radius": ["interpolate", ["linear"], ["zoom"], 4, 4.0, 9, 6.0, 13, 7.5],
                 "circle-color": [
                     "match", ["get", "primary_fuel"],
-                    "E85", "#f59e0b",
-                    "E15", "#3b82f6",
-                    "E50", "#ea580c",
-                    "BD", "#16a34a",
-                    "RD", "#0d9488",
+                    "E85", fuel_color_hex(FuelType::E85),
+                    "E15", fuel_color_hex(FuelType::E15),
+                    "E50", fuel_color_hex(FuelType::E50),
+                    "BD", fuel_color_hex(FuelType::Biodiesel),
+                    "RD", fuel_color_hex(FuelType::RenewableDiesel),
                     "#64748b",
                 ],
                 "circle-stroke-width": 1.3,

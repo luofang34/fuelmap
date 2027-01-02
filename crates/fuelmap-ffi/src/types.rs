@@ -2,8 +2,10 @@
 
 mod convert;
 mod mobility;
+mod ui_shared;
 
 pub use mobility::*;
+pub use ui_shared::*;
 
 use std::collections::HashMap;
 

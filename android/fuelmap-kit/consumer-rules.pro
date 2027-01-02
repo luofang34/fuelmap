@@ -1,0 +1,2 @@
+-keep class uniffi.fuelmap_ffi.** { *; }
+-keep class com.sun.jna.** { *; }

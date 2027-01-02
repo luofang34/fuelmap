@@ -1,74 +1,94 @@
 import FuelMapKit
 import SwiftUI
 
+/// Thin SwiftUI fuel filter bar using grouped native Liquid Glass capsules reading canonical
+/// labels and RGB colors directly from Rust (`engine.fuelDescriptors()`).
 struct FuelFilterBar: View {
+    let descriptors: [FfiFuelDescriptor]
     @Binding var selectedFuels: Set<FfiFuelType>
     @Binding var publicOnly: Bool
     @Binding var open24hOnly: Bool
     var colorScheme: ColorScheme = .dark
     var onOpenBlendCalculator: (() -> Void)? = nil
 
-    private let fuels: [(FfiFuelType, String, Color)] = [
-        (.e85, "E85", Color(red: 0.961, green: 0.620, blue: 0.043)),
-        (.e15, "E15", Color(red: 0.231, green: 0.510, blue: 0.965)),
-        (.e50, "E50+", Color(red: 0.918, green: 0.345, blue: 0.047)),
-        (.biodiesel, "BD", Color(red: 0.086, green: 0.639, blue: 0.290)),
-        (.renewableDiesel, "RD", Color(red: 0.051, green: 0.580, blue: 0.533)),
-    ]
-
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(fuels, id: \.0) { fuel, label, dotColor in
-                    let isOn = selectedFuels.contains(fuel)
-                    Button {
-                        withAnimation(.spring(response: 0.25, dampingFraction: 0.86)) {
-                            if isOn {
-                                selectedFuels.remove(fuel)
-                            } else {
-                                selectedFuels.insert(fuel)
-                            }
-                        }
-                    } label: {
-                        HStack(spacing: 5) {
-                            Circle()
-                                .fill(dotColor.opacity(isOn ? 1.0 : 0.35))
-                                .frame(width: 6.5, height: 6.5)
-                            Text(label)
-                                .font(.caption.weight(isOn ? .semibold : .medium))
-                        }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 7)
-                        .background(
-                            isOn ? dotColor.opacity(0.16) : Color.clear,
-                            in: Capsule()
+            FuelGlassContainer(spacing: 8) {
+                HStack(spacing: 8) {
+                    ForEach(descriptors, id: \.fuel) { desc in
+                        let isOn = selectedFuels.contains(desc.fuel)
+                        let dotColor = Color(
+                            red: Double(desc.colorR) / 255.0,
+                            green: Double(desc.colorG) / 255.0,
+                            blue: Double(desc.colorB) / 255.0
                         )
-                        .foregroundStyle(isOn ? Color.primary : Color.secondary)
-                        .fuelGlassCapsule(colorScheme: colorScheme)
+                        Button {
+                            withAnimation(.spring(response: 0.25, dampingFraction: 0.86)) {
+                                if isOn {
+                                    selectedFuels.remove(desc.fuel)
+                                } else {
+                                    selectedFuels.insert(desc.fuel)
+                                }
+                            }
+                        } label: {
+                            HStack(spacing: 5) {
+                                Circle()
+                                    .fill(dotColor.opacity(isOn ? 1.0 : 0.38))
+                                    .frame(width: 6.5, height: 6.5)
+                                Text(desc.shortLabel)
+                                    .font(.system(size: 13, weight: isOn ? .semibold : .medium))
+                                    .lineLimit(1)
+                            }
+                            .padding(.horizontal, 12)
+                            .frame(height: 36)
+                            .foregroundStyle(isOn ? Color.primary : Color.secondary)
+                            .contentShape(Capsule())
+                            .fuelGlassCapsule(
+                                colorScheme: colorScheme,
+                                tint: isOn ? dotColor.opacity(0.22) : nil
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(desc.displayName)
                     }
-                    .buttonStyle(.plain)
-                }
 
-                filterToggleChip(title: "Public", isOn: $publicOnly)
-                filterToggleChip(title: "24h", isOn: $open24hOnly)
+                    filterToggleChip(title: "Public", isOn: $publicOnly)
+                    filterToggleChip(title: "24h", isOn: $open24hOnly)
 
-                if let onOpenBlendCalculator {
-                    Button {
-                        onOpenBlendCalculator()
-                    } label: {
-                        Label("Mix", systemImage: "slider.horizontal.3")
-                            .font(.caption.weight(.medium))
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 7)
-                            .foregroundStyle(.primary)
-                            .fuelGlassCapsule(colorScheme: colorScheme)
+                    if let onOpenBlendCalculator {
+                        Button {
+                            onOpenBlendCalculator()
+                        } label: {
+                            Label("Mix", systemImage: "slider.horizontal.3")
+                                .font(.system(size: 13, weight: .medium))
+                                .lineLimit(1)
+                                .padding(.horizontal, 12)
+                                .frame(height: 36)
+                                .foregroundStyle(.primary)
+                                .contentShape(Capsule())
+                                .fuelGlassCapsule(colorScheme: colorScheme)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Ethanol blend calculator")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Ethanol blend calculator")
                 }
             }
-            .padding(.vertical, 2)
+            .padding(.vertical, 4)
         }
+        .contentMargins(.leading, 2, for: .scrollContent)
+        .contentMargins(.trailing, 18, for: .scrollContent)
+        .mask {
+            HStack(spacing: 0) {
+                Color.black
+                LinearGradient(
+                    colors: [.black, .clear],
+                    startPoint: .leading,
+                    endPoint: .trailing
+                )
+                .frame(width: 20)
+            }
+        }
+        .frame(height: FuelLayoutMetrics.topControlHeight)
     }
 
     private func filterToggleChip(title: String, isOn: Binding<Bool>) -> some View {
@@ -78,15 +98,16 @@ struct FuelFilterBar: View {
             }
         } label: {
             Text(title)
-                .font(.caption.weight(isOn.wrappedValue ? .semibold : .medium))
-                .padding(.horizontal, 10)
-                .padding(.vertical, 7)
-                .background(
-                    isOn.wrappedValue ? Color.accentColor.opacity(0.16) : Color.clear,
-                    in: Capsule()
-                )
+                .font(.system(size: 13, weight: isOn.wrappedValue ? .semibold : .medium))
+                .lineLimit(1)
+                .padding(.horizontal, 12)
+                .frame(height: 36)
                 .foregroundStyle(isOn.wrappedValue ? Color.primary : Color.secondary)
-                .fuelGlassCapsule(colorScheme: colorScheme)
+                .contentShape(Capsule())
+                .fuelGlassCapsule(
+                    colorScheme: colorScheme,
+                    tint: isOn.wrappedValue ? Color.accentColor.opacity(0.22) : nil
+                )
         }
         .buttonStyle(.plain)
     }

@@ -7,6 +7,7 @@ enum FuelLayoutMetrics {
     static let regularEdgeInset: CGFloat = 14
     static let compactButtonSize: CGFloat = 44
     static let regularButtonSize: CGFloat = 48
+    static let topControlHeight: CGFloat = 44
     static let circleSpacing: CGFloat = 8
 
     static func isCompact(width: CGFloat) -> Bool {
@@ -19,6 +20,17 @@ enum FuelLayoutMetrics {
 
     static func mapCircleSize(width: CGFloat) -> CGFloat {
         isCompact(width: width) ? compactButtonSize : regularButtonSize
+    }
+
+    /// Concentric top-bar insets aligned to display bezel curvature (`R_inner 22 pt + inset ≈ R_outer`).
+    static func topBarInset(isCompact: Bool, hasTrailingStatusPill: Bool) -> EdgeInsets {
+        if hasTrailingStatusPill {
+            return EdgeInsets(top: 14, leading: 16, bottom: 0, trailing: 12)
+        }
+        if isCompact {
+            return EdgeInsets(top: 8, leading: 12, bottom: 0, trailing: 12)
+        }
+        return EdgeInsets(top: 12, leading: 16, bottom: 0, trailing: 16)
     }
 }
 
@@ -63,17 +75,27 @@ extension View {
         }
     }
 
-    /// Adaptive Liquid Glass capsule aligned with system Light/Dark map appearance.
+    /// Adaptive Liquid Glass capsule aligned with system Light/Dark map appearance and native tint.
     @ViewBuilder
-    func fuelGlassCapsule(colorScheme: ColorScheme, interactive: Bool = true) -> some View {
+    func fuelGlassCapsule(
+        colorScheme: ColorScheme,
+        tint: Color? = nil,
+        interactive: Bool = true
+    ) -> some View {
         if #available(iOS 26.0, *) {
-            let glass: Glass = interactive ? .regular.interactive() : .regular
+            let base: Glass = tint.map { Glass.regular.tint($0) } ?? .regular
+            let glass: Glass = interactive ? base.interactive() : base
             self
                 .glassEffect(glass, in: .capsule)
                 .environment(\.colorScheme, colorScheme)
         } else {
             self
                 .background(.regularMaterial, in: Capsule())
+                .background {
+                    if let tint {
+                        Capsule().fill(tint)
+                    }
+                }
                 .overlay(Capsule().strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.6))
                 .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
                 .environment(\.colorScheme, colorScheme)

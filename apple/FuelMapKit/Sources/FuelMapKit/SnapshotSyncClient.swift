@@ -1,20 +1,17 @@
 import Foundation
 
-/// Offline-first conditional updater fetching `manifest.json` + `stations.sqlite.zst` from GitHub Pages.
+/// Thin HTTP byte fetcher delegating manifest parsing, SHA-256 verification, SQLite quick_check,
+/// and atomic swap to Rust (`FuelMapEngine`).
 public actor SnapshotSyncClient {
-    public static let defaultBaseURL = URL(string: "https://luofang34.github.io/fuelmap/")!
-
     private let baseURL: URL
     private let session: URLSession
     private var cachedETag: String?
 
-    public init(baseURL: URL = SnapshotSyncClient.defaultBaseURL, session: URLSession = .shared) {
+    public init(baseURL: URL, session: URLSession = .shared) {
         self.baseURL = baseURL
         self.session = session
     }
 
-    /// Checks `manifest.json` using `If-None-Match`; when updated, downloads `stations.sqlite.zst`
-    /// and asks Rust (`FuelMapEngine`) to verify SHA-256, validate SQLite, and atomically swap.
     @discardableResult
     public func refreshIfNeeded(
         engine: FuelMapEngine,
@@ -27,24 +24,19 @@ public actor SnapshotSyncClient {
         }
 
         let (manifestData, response) = try await session.data(for: req)
-        guard let http = response as? HTTPURLResponse else {
-            return nil
-        }
-        if http.statusCode == 304 {
-            return nil
-        }
+        guard let http = response as? HTTPURLResponse else { return nil }
+        if http.statusCode == 304 { return nil }
         guard http.statusCode == 200,
               let manifestJSON = String(data: manifestData, encoding: .utf8)
         else {
             throw URLError(.badServerResponse)
         }
-        let manifestObj = try JSONDecoder().decode(RemoteManifestRef.self, from: manifestData)
-        let archiveURL = baseURL.appendingPathComponent(manifestObj.data_url)
+        let dataPath = try engine.parseManifestDataUrl(manifestJson: manifestJSON)
+        let archiveURL = baseURL.appendingPathComponent(dataPath)
         let (archiveData, archiveResp) = try await session.data(from: archiveURL)
         guard let archiveHTTP = archiveResp as? HTTPURLResponse, archiveHTTP.statusCode == 200 else {
             throw URLError(.badServerResponse)
         }
-
         let installed = try engine.installCompressedSnapshot(
             compressedZst: archiveData,
             manifestJson: manifestJSON,
@@ -55,8 +47,4 @@ public actor SnapshotSyncClient {
         }
         return installed
     }
-}
-
-private struct RemoteManifestRef: Decodable {
-    let data_url: String
 }
