@@ -37,6 +37,9 @@ struct FuelMapRootView: View {
             let isCompact = FuelLayoutMetrics.isCompact(width: geo.size.width)
             let inset = FuelLayoutMetrics.edgeInset(width: geo.size.width)
             let circleSize = FuelLayoutMetrics.mapCircleSize(width: geo.size.width)
+            let topRowHeight: CGFloat = isCompact ? FuelLayoutMetrics.compactButtonSize : 46
+            let trailingSafe = geo.safeAreaInsets.trailing
+            let hasTrailingStatusPill = trailingSafe >= 36
 
             ZStack {
                 if let mapController {
@@ -73,33 +76,63 @@ struct FuelMapRootView: View {
                     )
                 }
 
-                // Top safe-area row: Search + Filter chips + trailing unified Liquid Glass controls at the same edge.
+                // Overlay 1: Top chrome bar (Search + Filter chips) spans the safe top width.
                 VStack {
-                    HStack(alignment: .top, spacing: 8) {
-                        topChromeRow(isCompact: isCompact)
-                        Spacer(minLength: 0)
-                        FuelMapControlsCluster(
-                            liveOrientation: liveOrientation,
-                            gestureBridge: gestureBridge,
-                            circleSize: circleSize,
-                            colorScheme: colorScheme,
-                            isNorthLocked: isNorthLocked,
-                            followMode: $followMode,
-                            projection: $projection,
-                            enable3DTerrain: $enable3DTerrain,
-                            offlineMode: $offlineMode,
-                            isLayersOpen: $isLayersOpen,
-                            onCycleFollowMode: { cycleFollowMode(viewportHeight: Double(geo.size.height)) },
-                            onResetCourseUpToNorth: { resetCourseUpToNorth(viewportHeight: Double(geo.size.height)) },
-                            onProjectionChanged: { next in switchProjection(to: next) },
-                            onStyleSettingsChanged: { applyResolvedStyle() },
-                            onOpenOfflinePacks: { showOfflinePacks = true },
-                            onOpenBlendCalculator: { showBlendCalculator = true }
-                        )
-                    }
-                    .padding(.horizontal, inset)
-                    .padding(.top, 6)
+                    topChromeRow(isCompact: isCompact)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, inset)
+                        .padding(.top, 6)
                     Spacer()
+                }
+
+                // Overlay 2: Floating map controls placed directly below the trailing vertical
+                // status pill on iPhone Duo, or directly below the top chrome row elsewhere.
+                if hasTrailingStatusPill {
+                    let pillTrailingPad = max((trailingSafe - circleSize) * 0.5, 6)
+                    FuelMapControlsCluster(
+                        liveOrientation: liveOrientation,
+                        gestureBridge: gestureBridge,
+                        circleSize: circleSize,
+                        colorScheme: colorScheme,
+                        isNorthLocked: isNorthLocked,
+                        followMode: $followMode,
+                        projection: $projection,
+                        enable3DTerrain: $enable3DTerrain,
+                        offlineMode: $offlineMode,
+                        isLayersOpen: $isLayersOpen,
+                        onCycleFollowMode: { cycleFollowMode(viewportHeight: Double(geo.size.height)) },
+                        onResetCourseUpToNorth: { resetCourseUpToNorth(viewportHeight: Double(geo.size.height)) },
+                        onProjectionChanged: { next in switchProjection(to: next) },
+                        onStyleSettingsChanged: { applyResolvedStyle() },
+                        onOpenOfflinePacks: { showOfflinePacks = true },
+                        onOpenBlendCalculator: { showBlendCalculator = true }
+                    )
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                    .padding(.top, 162)
+                    .padding(.trailing, pillTrailingPad)
+                    .ignoresSafeArea(.container, edges: [.top, .trailing])
+                } else {
+                    FuelMapControlsCluster(
+                        liveOrientation: liveOrientation,
+                        gestureBridge: gestureBridge,
+                        circleSize: circleSize,
+                        colorScheme: colorScheme,
+                        isNorthLocked: isNorthLocked,
+                        followMode: $followMode,
+                        projection: $projection,
+                        enable3DTerrain: $enable3DTerrain,
+                        offlineMode: $offlineMode,
+                        isLayersOpen: $isLayersOpen,
+                        onCycleFollowMode: { cycleFollowMode(viewportHeight: Double(geo.size.height)) },
+                        onResetCourseUpToNorth: { resetCourseUpToNorth(viewportHeight: Double(geo.size.height)) },
+                        onProjectionChanged: { next in switchProjection(to: next) },
+                        onStyleSettingsChanged: { applyResolvedStyle() },
+                        onOpenOfflinePacks: { showOfflinePacks = true },
+                        onOpenBlendCalculator: { showBlendCalculator = true }
+                    )
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                    .padding(.top, 6 + topRowHeight + 10)
+                    .padding(.trailing, inset)
                 }
             }
             .onChange(of: locationTracker.latestFix) { _, fix in
