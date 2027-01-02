@@ -15,28 +15,44 @@ struct FuelMapRootView: View {
     @State private var enable3DTerrain = false
     @State private var followMode: FfiCameraFollowMode = .free
     @State private var mapPadding = EdgePadding(top: 0, right: 0, bottom: 0, left: 0)
+    @State private var isSearchExpanded = false
+    @State private var isLayersOpen = false
     @State private var selectedStation: FfiStation?
     @State private var showBlendCalculator = false
     @State private var showOfflinePacks = false
     @State private var engine: FuelMapEngine?
     @State private var mapController: MapController?
+    @State private var gestureBridge = MapLibreGestureBridge(northLocked: true)
+    @State private var liveOrientation = LiveMapOrientation()
     @StateObject private var locationTracker = DeviceLocationTracker()
+    @Namespace private var topChromeNamespace
 
     private let syncClient = SnapshotSyncClient()
 
     var body: some View {
         GeometryReader { geo in
-            ZStack(alignment: .top) {
+            let isCompact = FuelLayoutMetrics.isCompact(width: geo.size.width)
+            let inset = FuelLayoutMetrics.edgeInset(width: geo.size.width)
+            let circleSize = FuelLayoutMetrics.mapCircleSize(width: geo.size.width)
+
+            ZStack {
                 if let mapController {
                     MapLibreView(
                         controller: mapController,
                         padding: mapPadding,
+                        gestureBridge: gestureBridge,
+                        is3DTerrainEnabled: enable3DTerrain,
                         onTapFeatures: { hitJSON in handleFeatureTap(hitJSON) },
+                        onTapBlankMap: { dismissTransientPanels() },
                         onUserInteraction: {
+                            dismissTransientPanels()
                             if followMode != .free {
                                 followMode = .free
                                 mapPadding = EdgePadding(top: 0, right: 0, bottom: 0, left: 0)
                             }
+                        },
+                        onCameraChanged: { pose in
+                            liveOrientation.update(from: pose)
                         }
                     )
                     .ignoresSafeArea()
@@ -48,33 +64,38 @@ struct FuelMapRootView: View {
                     )
                 }
 
-                VStack(spacing: 10) {
-                    HStack {
-                        FuelFilterBar(
-                            selectedFuels: $selectedFuels,
-                            publicOnly: $publicOnly,
-                            open24hOnly: $open24hOnly
-                        )
-                        Button {
-                            showBlendCalculator = true
-                        } label: {
-                            Image(systemName: "slider.horizontal.3")
-                                .padding(10)
-                                .background(.regularMaterial, in: Circle())
-                        }
-                        .accessibilityLabel("Ethanol blend calculator")
-                    }
-                    .padding(.horizontal)
-                    .padding(.top, 8)
+                // Safe-area-respecting top chrome row: Liquid Glass search + filter chips + blend button.
+                VStack {
+                    topChromeRow(isCompact: isCompact)
+                        .padding(.horizontal, inset)
+                        .padding(.top, 6)
+                    Spacer()
                 }
 
+                // Trailing Apple Maps-style Liquid Glass stack (Follow, dynamic 2D/3D, CompassRose, Layers).
                 VStack {
                     Spacer()
                     HStack {
                         Spacer()
-                        mapControlsColumn(viewportHeight: Double(geo.size.height))
-                            .padding(.trailing, 14)
-                            .padding(.bottom, 28)
+                        FuelMapControlsCluster(
+                            liveOrientation: liveOrientation,
+                            gestureBridge: gestureBridge,
+                            circleSize: circleSize,
+                            colorScheme: colorScheme,
+                            followMode: $followMode,
+                            projection: $projection,
+                            enable3DTerrain: $enable3DTerrain,
+                            offlineMode: $offlineMode,
+                            isLayersOpen: $isLayersOpen,
+                            onCycleFollowMode: { cycleFollowMode(viewportHeight: Double(geo.size.height)) },
+                            onResetCourseUpToNorth: { resetCourseUpToNorth(viewportHeight: Double(geo.size.height)) },
+                            onProjectionChanged: { next in switchProjection(to: next) },
+                            onStyleSettingsChanged: { applyResolvedStyle() },
+                            onOpenOfflinePacks: { showOfflinePacks = true },
+                            onOpenBlendCalculator: { showBlendCalculator = true }
+                        )
+                        .padding(.trailing, inset)
+                        .padding(.bottom, 16)
                     }
                 }
             }
@@ -114,59 +135,63 @@ struct FuelMapRootView: View {
         .onChange(of: open24hOnly) { _, _ in refreshMarkers() }
     }
 
-    private func mapControlsColumn(viewportHeight: Double) -> some View {
-        VStack(spacing: 10) {
-            Button {
-                toggleProjection()
-            } label: {
-                Image(systemName: projection == .globe ? "globe.americas.fill" : "map")
-                    .frame(width: 42, height: 42)
-                    .background(.regularMaterial, in: Circle())
-            }
-            .accessibilityLabel("Toggle globe or flat projection")
+    @ViewBuilder
+    private func topChromeRow(isCompact: Bool) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            FuelMapSearchBar(
+                engine: engine,
+                selectedFuels: selectedFuels,
+                publicOnly: publicOnly,
+                isCompact: isCompact,
+                colorScheme: colorScheme,
+                isExpanded: $isSearchExpanded,
+                onSelectStation: { station in focusAndOpen(station) }
+            )
 
-            Button {
-                enable3DTerrain.toggle()
-                applyResolvedStyle()
-            } label: {
-                Image(systemName: enable3DTerrain ? "mountain.2.fill" : "mountain.2")
-                    .frame(width: 42, height: 42)
-                    .background(.regularMaterial, in: Circle())
-            }
-            .accessibilityLabel("Toggle 3D topographic terrain")
+            if !(isCompact && isSearchExpanded) {
+                FuelFilterBar(
+                    selectedFuels: $selectedFuels,
+                    publicOnly: $publicOnly,
+                    open24hOnly: $open24hOnly,
+                    colorScheme: colorScheme
+                )
+                .frame(height: isCompact ? FuelLayoutMetrics.compactButtonSize : 46)
 
-            Button {
-                showOfflinePacks = true
-            } label: {
-                Image(systemName: offlineMode ? "internaldrive.fill" : "arrow.down.circle")
-                    .frame(width: 42, height: 42)
-                    .background(.regularMaterial, in: Circle())
+                Button {
+                    showBlendCalculator = true
+                } label: {
+                    Image(systemName: "slider.horizontal.3")
+                        .font(.system(size: isCompact ? 16 : 17, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .frame(
+                            width: isCompact ? FuelLayoutMetrics.compactButtonSize : 46,
+                            height: isCompact ? FuelLayoutMetrics.compactButtonSize : 46
+                        )
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .fuelAppleMapGlassCircle(id: "fuelmap.blend", in: topChromeNamespace, colorScheme: colorScheme)
+                .accessibilityLabel("Ethanol blend calculator")
             }
-            .accessibilityLabel("Offline topo maps")
-
-            Button {
-                cycleFollowMode(viewportHeight: viewportHeight)
-            } label: {
-                Image(systemName: followModeIcon)
-                    .frame(width: 42, height: 42)
-                    .background(.regularMaterial, in: Circle())
-            }
-            .accessibilityLabel("Cycle driving follow mode")
         }
     }
 
-    private var followModeIcon: String {
-        switch followMode {
-        case .free: "location"
-        case .followNorthUp: "location.fill"
-        case .drivingCourseUp: "location.north.line.fill"
+    private func dismissTransientPanels() {
+        if isSearchExpanded {
+            withAnimation(.spring(response: 0.25, dampingFraction: 0.88)) {
+                isSearchExpanded = false
+            }
+        }
+        if isLayersOpen {
+            withAnimation(.easeOut(duration: 0.16)) {
+                isLayersOpen = false
+            }
         }
     }
 
-    private func toggleProjection() {
-        projection = (projection == .globe) ? .mercator : .globe
+    private func switchProjection(to next: FfiMapProjection) {
         guard let mapController else { return }
-        let target: MapLibreKit.MapProjection = (projection == .globe) ? .globe : .mercator
+        let target: MapLibreKit.MapProjection = (next == .globe) ? .globe : .mercator
         try? mapController.setProjection(projection: target)
     }
 
@@ -174,15 +199,43 @@ struct FuelMapRootView: View {
         switch followMode {
         case .free:
             followMode = .followNorthUp
+            gestureBridge.northLocked = true
             locationTracker.start()
         case .followNorthUp:
             followMode = .drivingCourseUp
+            gestureBridge.northLocked = false
             locationTracker.start()
         case .drivingCourseUp:
             followMode = .free
+            gestureBridge.northLocked = true
             mapPadding = EdgePadding(top: 0, right: 0, bottom: 0, left: 0)
         }
         applyLocationUpdate(locationTracker.latestFix, viewportHeight: viewportHeight)
+    }
+
+    private func resetCourseUpToNorth(viewportHeight: Double) {
+        followMode = .followNorthUp
+        gestureBridge.northLocked = true
+        mapPadding = EdgePadding(top: 0, right: 0, bottom: 0, left: 0)
+        gestureBridge.animateBearing(to: 0.0, duration: 0.34, lockNorthOnFinish: true)
+        applyLocationUpdate(locationTracker.latestFix, viewportHeight: viewportHeight)
+    }
+
+    private func focusAndOpen(_ station: FfiStation) {
+        if let mapController {
+            let currentCam = try? mapController.camera()
+            try? mapController.flyTo(
+                camera: CameraPose(
+                    latitude: station.latitude,
+                    longitude: station.longitude,
+                    zoom: max(currentCam?.zoom ?? 13.5, 13.5),
+                    bearingDeg: currentCam?.bearingDeg ?? 0.0,
+                    pitchDeg: currentCam?.pitchDeg ?? 0.0
+                ),
+                durationMs: 420
+            )
+        }
+        selectedStation = station
     }
 
     private func applyLocationUpdate(_ fix: FfiLocationFix?, viewportHeight: Double) {
@@ -230,7 +283,7 @@ struct FuelMapRootView: View {
         let styleJSON = resolveStyleJSON(engine: createdEngine, theme: theme)
         let cacheDir = supportDir.appendingPathComponent("tile-cache").path
         let controller = try? MapController(
-            config: MapConfig(width: 800, height: 1200, pixelRatio: 2.0, cacheDir: cacheDir, maxPitchDeg: 70.0),
+            config: MapConfig(width: 800, height: 1200, pixelRatio: 2.0, cacheDir: cacheDir, maxPitchDeg: 75.0),
             styleJson: styleJSON
         )
         if let controller {
@@ -300,6 +353,7 @@ struct FuelMapRootView: View {
         else {
             return
         }
+        dismissTransientPanels()
         if props["point_count"] != nil,
            let geom = first["geometry"] as? [String: Any],
            let coords = geom["coordinates"] as? [Double],
