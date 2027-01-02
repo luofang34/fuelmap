@@ -6,7 +6,6 @@ import SwiftUI
 struct FuelMapRootView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @Environment(\.displayScale) private var displayScale
 
     @State private var selectedFuels: Set<FfiFuelType> = [.e85, .e15, .e50, .biodiesel, .renewableDiesel]
     @State private var publicOnly = true
@@ -26,7 +25,6 @@ struct FuelMapRootView: View {
     @State private var gestureBridge = MapLibreGestureBridge(northLocked: true)
     @State private var isNorthLocked = true
     @State private var liveOrientation = LiveMapOrientation()
-    @State private var requestedShieldIds: Set<String> = []
     @StateObject private var locationTracker = DeviceLocationTracker()
     @Namespace private var topChromeNamespace
 
@@ -59,9 +57,6 @@ struct FuelMapRootView: View {
                         },
                         onCameraChanged: { pose in
                             liveOrientation.update(from: pose)
-                        },
-                        onMissingImages: { ids in
-                            handleMissingImages(ids)
                         },
                         onNorthLockChanged: { locked in
                             isNorthLocked = locked
@@ -318,16 +313,12 @@ struct FuelMapRootView: View {
             styleJson: styleJSON
         )
         if let controller {
-            for sprite in createdEngine.pinSprites() {
-                try? controller.addImageRgba8(
-                    imageId: sprite.id,
-                    width: sprite.width,
-                    height: sprite.height,
-                    rgba: sprite.rgba,
-                    pixelRatio: sprite.pixelRatio,
-                    sdf: false
-                )
-            }
+            let shieldProvider = RoadShieldImageProvider(engine: createdEngine)
+            _ = try? controller.registerImageProvider(
+                namespace: "roadshield",
+                generation: "americana-v1",
+                provider: shieldProvider
+            )
         }
         mapController = controller
         refreshMarkers()
@@ -354,43 +345,8 @@ struct FuelMapRootView: View {
         guard let engine, let mapController else { return }
         let theme: FfiMapTheme = (colorScheme == .dark) ? .dark : .light
         let style = resolveStyleJSON(engine: engine, theme: theme)
-        requestedShieldIds.removeAll()
         try? mapController.setStyleJson(styleJson: style)
-        for sprite in engine.pinSprites() {
-            try? mapController.addImageRgba8(
-                imageId: sprite.id,
-                width: sprite.width,
-                height: sprite.height,
-                rgba: sprite.rgba,
-                pixelRatio: sprite.pixelRatio,
-                sdf: false
-            )
-        }
         refreshMarkers()
-    }
-
-    private func handleMissingImages(_ ids: [String]) {
-        guard let engine, let mapController else { return }
-        let pending = ids.filter { id in
-            id.hasPrefix("roadshield:") && requestedShieldIds.insert(id).inserted
-        }
-        guard !pending.isEmpty else { return }
-        let dpr = Float(displayScale)
-        Task.detached(priority: .userInitiated) {
-            for id in pending {
-                guard let sprite = engine.renderRoadShield(imageId: id, pixelRatio: dpr) else {
-                    continue
-                }
-                try? mapController.addImageRgba8(
-                    imageId: sprite.id,
-                    width: sprite.width,
-                    height: sprite.height,
-                    rgba: sprite.rgba,
-                    pixelRatio: sprite.pixelRatio,
-                    sdf: false
-                )
-            }
-        }
     }
 
     private func refreshMarkers() {
